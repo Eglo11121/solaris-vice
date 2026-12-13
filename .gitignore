@@ -1,4 +1,7 @@
 node_modules
 dist
-.env*
-.railway
+.DS_Store
+*.log
+.vite
+playwright-report
+test-results
