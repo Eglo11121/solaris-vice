@@ -1,0 +1,153 @@
+:root {
+  color-scheme: dark;
+  --ink: #f6f3ff;
+  --muted: #c9bedd;
+  --pink: #ff2bd6;
+  --cyan: #3df0ff;
+  --gold: #ffc56a;
+  font-family: Inter, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; background: #07010f; overflow: hidden; }
+#app { position: relative; }
+#game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#ui { position: absolute; inset: 0; pointer-events: none; color: var(--ink); }
+button, a { pointer-events: auto; }
+.hidden { display: none !important; }
+
+#title {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(900px 420px at 50% 80%, rgba(255, 43, 214, 0.18), transparent 60%),
+    linear-gradient(180deg, rgba(5, 0, 12, 0.28), rgba(5, 0, 12, 0.55));
+  pointer-events: auto;
+}
+.title-card { width: min(920px, calc(100% - 40px)); text-align: center; }
+.eyebrow {
+  letter-spacing: 0.46em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+h1 {
+  margin: 0;
+  font-weight: 800;
+  line-height: 0.86;
+  letter-spacing: 0.08em;
+}
+h1 span {
+  display: block;
+  font-size: clamp(64px, 11vw, 128px);
+  background: linear-gradient(90deg, var(--pink), #fff 45%, var(--cyan));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(255, 43, 214, 0.45));
+}
+.tag { color: var(--muted); font-size: 18px; margin: 14px auto 22px; max-width: 640px; }
+#play {
+  border: 0;
+  cursor: pointer;
+  color: #14010f;
+  background: linear-gradient(90deg, var(--cyan), #fff);
+  font: 800 22px Inter, sans-serif;
+  letter-spacing: 0.22em;
+  padding: 16px 54px;
+  border-radius: 999px;
+  box-shadow: 0 0 30px rgba(61, 240, 255, 0.45);
+}
+#play:hover { transform: translateY(-1px); }
+.controls {
+  margin: 28px auto 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  text-align: left;
+}
+.controls div {
+  background: rgba(8, 4, 18, 0.62);
+  border: 1px solid rgba(61, 240, 255, 0.25);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.controls b { display: block; color: var(--gold); font-size: 13px; }
+.controls span, .fine { color: var(--muted); font-size: 12px; }
+.fine { margin-top: 16px; }
+
+#hud .top-left { position: absolute; top: 18px; left: 18px; }
+.cash { font-size: 32px; font-weight: 800; text-shadow: 0 0 16px rgba(255, 197, 106, 0.45); }
+.respect, .clock { color: var(--muted); letter-spacing: 0.12em; font-size: 13px; }
+.respect b { color: var(--cyan); }
+.stars { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.stars i {
+  width: 18px; height: 18px; display: block; transform: rotate(45deg);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+.stars i.on { background: #ff4d6a; border-color: #ffd0d8; box-shadow: 0 0 12px #ff4d6a; }
+#radar {
+  position: absolute; top: 16px; right: 16px; width: 210px; height: 210px;
+  border-radius: 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+.mission {
+  position: absolute; left: 18px; top: 118px; width: min(320px, 34vw);
+  background: rgba(8, 4, 18, 0.55); border-left: 3px solid var(--pink); padding: 10px 12px;
+}
+.mission .kicker { margin: 0; color: var(--pink); letter-spacing: 0.16em; text-transform: uppercase; font-size: 11px; }
+.mission h3 { margin: 4px 0; font-size: 18px; }
+.mission p { margin: 0; color: var(--muted); }
+.mission .time { color: var(--gold); margin-top: 6px; }
+.speedo { position: absolute; right: 22px; bottom: 22px; text-align: right; }
+.speed { font-size: 64px; font-weight: 800; line-height: 0.85; font-variant-numeric: tabular-nums; }
+.unit, .veh { color: var(--muted); letter-spacing: 0.14em; }
+.nitro { margin-top: 8px; height: 8px; width: 140px; margin-left: auto; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; }
+.nitro span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--pink), var(--cyan)); }
+.hint {
+  position: absolute; left: 18px; bottom: 16px; color: var(--muted); font-size: 12px;
+  background: rgba(8, 4, 18, 0.45); padding: 6px 10px; border-radius: 999px;
+}
+.hint[data-muted="1"]::after { content: " · muted"; color: var(--pink); }
+.hint[data-radio="0"]::after { content: " · radio off"; color: var(--gold); }
+.subtitle, .toast {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  text-align: center; max-width: min(680px, 80vw);
+}
+.subtitle { bottom: 78px; color: #fff; text-shadow: 0 2px 12px #000; }
+.toast { bottom: 112px; color: var(--gold); font-weight: 700; }
+#help {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgba(5, 0, 12, 0.45);
+}
+#help div {
+  width: min(560px, calc(100% - 32px));
+  background: rgba(10, 6, 20, 0.92);
+  border: 1px solid rgba(61, 240, 255, 0.35);
+  border-radius: 16px; padding: 22px;
+}
+#inspector {
+  position: absolute; top: 240px; right: 16px; width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 280px); overflow: auto;
+  background: rgba(6, 4, 16, 0.82);
+  border: 1px solid rgba(255, 43, 214, 0.45);
+  border-radius: 14px;
+  box-shadow: 0 0 24px rgba(255, 43, 214, 0.18);
+}
+#inspector header {
+  padding: 10px 12px; letter-spacing: 0.22em; font-size: 12px; color: var(--cyan);
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+#brain {
+  margin: 0; padding: 12px; white-space: pre-wrap;
+  font: 12px/1.45 "JetBrains Mono", ui-monospace, monospace; color: #efeaff;
+}
+
+@media (max-width: 800px) {
+  .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #radar { width: 140px; height: 140px; }
+  .speed { font-size: 42px; }
+  #inspector { top: auto; bottom: 64px; max-height: 40%; }
+}
