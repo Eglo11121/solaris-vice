@@ -28,7 +28,7 @@ npm run preview
 | Shift | Nitro in a car · sprint on foot |
 | F | Enter or exit the vehicle |
 | E | Board the Solaris Metro, ride an elevator, or disembark |
-| V | Cycle Solaris GT-X, Vesper Cyber-Bike, Apex Interceptor |
+| V | Open the free garage — every car, truck, flyer, and saucer is unlocked |
 | C | Cycle paint and matching underglow |
 | P | Photo mode — orbit with the mouse or arrow keys |
 | G | Vesper contracts |
@@ -39,6 +39,10 @@ npm run preview
 | Esc | Pause and graphics quality |
 
 Graphics quality (**Ultra / High / Performance**, default **High**) lives on the title screen, the pause menu, and the API. High and Ultra use a 2048² shadow map that follows the player, ACES filmic tone mapping, and a bloom pass on the neon. If the WebGL context cannot allocate float render targets, the game renders directly.
+
+Android / touch: on-screen **LEFT / RIGHT / GAS / BRAKE / NITRO** with multi-touch. Flying cars and the Solaris Saucer climb with **Space** and descend with **Ctrl**. A neon dome keeps every vehicle inside the bay. Hull damage shows on the HUD; a wreck opens **Restart / New Car**, which asks an Android ad bridge when one is present and otherwise respawns immediately.
+
+**Multiplayer** is optional from the title screen. Chat is XSS-safe, length-limited, and rate-limited. Single-player works with no server connection.
 
 ## What's in the bay
 

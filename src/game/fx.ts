@@ -166,7 +166,7 @@ export class SkidPool {
 
   lay(x: number, z: number, heading: number): void {
     this.quat.setFromAxisAngle(this.up, heading);
-    this.matrix.compose(this.dummy.position.set(x, 0.045, z), this.quat, this.dummy.scale.set(1, 1, 1));
+    this.matrix.compose(this.dummy.position.set(x, 0.13, z), this.quat, this.dummy.scale.set(1, 1, 1));
     this.mesh.setMatrixAt(this.cursor, this.matrix);
     this.cursor = (this.cursor + 1) % this.mesh.count;
     this.mesh.instanceMatrix.needsUpdate = true;

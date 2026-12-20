@@ -5,9 +5,10 @@
   "description": "Solaris Vice — original 3D neon-coastal open-world driving and AI tactical police browser game",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node server/dev.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "start": "node server/index.mjs",
     "test": "vitest run"
   },
   "repository": {
@@ -16,10 +17,12 @@
   },
   "license": "ISC",
   "dependencies": {
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/three": "^0.170.0",
+    "@types/ws": "^8.18.2",
     "playwright-core": "^1.49.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.6",

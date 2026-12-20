@@ -195,15 +195,15 @@ export function stepTraversal(body: BodyState, input: TraversalInput, pads: Elev
     body.vy -= CHUTE_GRAVITY * dt;
     if (body.vy < -CHUTE_TERMINAL) body.vy = -CHUTE_TERMINAL;
     const turn = clamp(input.strafe, -1, 1);
-    body.heading = wrapAngle(body.heading + turn * 1.4 * dt);
+    body.heading = wrapAngle(body.heading - turn * 1.4 * dt);
     const throttle = clamp(input.forward, -1, 1);
     const ax = Math.sin(body.heading) * throttle * GLIDE_ACCEL;
     const az = Math.cos(body.heading) * throttle * GLIDE_ACCEL;
     body.vx += ax * dt;
     body.vz += az * dt;
     const lateral = input.strafe * 6;
-    body.vx += Math.cos(body.heading) * lateral * dt;
-    body.vz += -Math.sin(body.heading) * lateral * dt;
+    body.vx += -Math.cos(body.heading) * lateral * dt;
+    body.vz += Math.sin(body.heading) * lateral * dt;
     const horiz = Math.hypot(body.vx, body.vz);
     if (horiz > GLIDE_MAX) {
       body.vx = (body.vx / horiz) * GLIDE_MAX;
@@ -215,8 +215,8 @@ export function stepTraversal(body: BodyState, input: TraversalInput, pads: Elev
     const moving = Math.abs(input.forward) + Math.abs(input.strafe) > 0.1;
     const speed = input.sprint ? SPRINT_SPEED : WALK_SPEED;
     if (moving) {
-      const wishX = Math.sin(body.heading) * input.forward + Math.cos(body.heading) * input.strafe;
-      const wishZ = Math.cos(body.heading) * input.forward - Math.sin(body.heading) * input.strafe;
+      const wishX = Math.sin(body.heading) * input.forward - Math.cos(body.heading) * input.strafe;
+      const wishZ = Math.cos(body.heading) * input.forward + Math.sin(body.heading) * input.strafe;
       const len = Math.hypot(wishX, wishZ) || 1;
       body.vx = (wishX / len) * speed;
       body.vz = (wishZ / len) * speed;
