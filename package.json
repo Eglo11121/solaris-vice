@@ -2,7 +2,7 @@
   "name": "solaris-vice",
   "version": "2.0.0",
   "private": true,
-  "description": "Solaris Vice — original 3D neon-coastal open-world driving and AI tactical police browser game",
+  "description": "Solaris Offroad 4x4 — sunlit 3D mountain trail driving with progressive levels",
   "type": "module",
   "scripts": {
     "dev": "node server/dev.mjs",
