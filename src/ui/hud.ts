@@ -1,246 +1,263 @@
-import type { Snapshot } from "../engine/session";
+import { BIOMES, LEVELS, type LevelDef } from '../sim/levels';
+import { formatTime } from '../sim/math';
+import { isLevelUnlocked, isVehicleUnlocked, totalStars, type SaveData } from '../sim/progression';
+import { PAINTS, VEHICLES, type VehicleId, type VehicleSpec } from '../sim/vehicles';
 
-export interface Hud {
-  setMode: (mode: "title" | "play") => void;
-  toggleInspector: () => boolean;
-  toggleHelp: () => void;
-  setAudio: (state: { muted: boolean; radio: boolean }) => void;
-  update: (snap: Snapshot) => void;
+export type Screen = 'title' | 'levels' | 'garage' | 'play' | 'pause' | 'complete';
+
+export interface HudPlay {
+  level: LevelDef;
+  checkpoint: number;
+  checkpointTotal: number;
+  time: number;
+  coins: number;
+  speedKmh: number;
+  fourWd: boolean;
+  boost: number;
+  cam: string;
+  muted: boolean;
 }
 
-export function mountHud(host: HTMLElement, onPlay: () => void): Hud {
-  host.insertAdjacentHTML(
-    "beforeend",
-    `
-    <div id="ui">
-      <div id="title">
-        <div class="title-card">
-          <p class="eyebrow">Solaris Bay</p>
-          <h1><span>SOLARIS</span><span>VICE</span></h1>
-          <p class="tag">Neon-coastal open world. Drive the boulevard, lose the patrol, take the contract.</p>
-          <button id="play" type="button">PLAY</button>
-          <div class="controls">
-            <div><b>WASD / Arrows</b><span>Move and drive</span></div>
-            <div><b>Shift</b><span>Sprint / nitro</span></div>
-            <div><b>Space</b><span>Jump / handbrake</span></div>
-            <div><b>E / F</b><span>Enter or exit a car</span></div>
-            <div><b>Q / C or drag</b><span>Orbit camera</span></div>
-            <div><b>T</b><span>Cycle time of day</span></div>
-            <div><b>G</b><span>Take a contract</span></div>
-            <div><b>Tab / I</b><span>AI director</span></div>
-            <div><b>R / M</b><span>Radio / mute</span></div>
-            <div><b>H</b><span>Controls</span></div>
+export class Hud {
+  screen: Screen = 'title';
+  onPlay: (() => void) | null = null;
+  onLevels: (() => void) | null = null;
+  onGarage: (() => void) | null = null;
+  onBack: (() => void) | null = null;
+  onSelectLevel: ((id: string) => void) | null = null;
+  onSelectVehicle: ((id: VehicleId) => void) | null = null;
+  onUnlockVehicle: ((id: VehicleId) => void) | null = null;
+  onPaint: ((index: number) => void) | null = null;
+  onUnlockAll: ((on: boolean) => void) | null = null;
+  onResume: (() => void) | null = null;
+  onReset: (() => void) | null = null;
+  onPause: (() => void) | null = null;
+  onMute: (() => void) | null = null;
+  onCamera: (() => void) | null = null;
+  onFourWd: (() => void) | null = null;
+  onNext: (() => void) | null = null;
+  onReplay: (() => void) | null = null;
+  onQuit: (() => void) | null = null;
+
+  constructor(private readonly root: HTMLElement) {
+    this.root.addEventListener('click', (e) => this.handleClick(e));
+  }
+
+  renderTitle(save: SaveData, online: number, connected: boolean): void {
+    this.screen = 'title';
+    this.root.innerHTML = `
+      <div class="menu-shell title-shell">
+        <div class="menu-card">
+          <p class="kicker">Mountain trails · mud · rock · snow</p>
+          <h1>SOLARIS<br>OFFROAD 4x4</h1>
+          <p class="lede">Chase-cam trail driving across alpine valleys, forest gorges, red rock canyons, and snowy peaks.</p>
+          <div class="menu-actions">
+            <button class="btn primary" data-act="play">PLAY</button>
+            <button class="btn" data-act="levels">LEVELS</button>
+            <button class="btn" data-act="garage">GARAGE</button>
           </div>
-          <p class="fine">Original fiction, code, geometry, and audio. No accounts and no API keys.</p>
+          <div class="menu-meta">
+            <span>${save.coins} coins</span>
+            <span>${totalStars(save)} / 30 ★</span>
+            ${connected ? `<span class="online">${online} online</span>` : ''}
+          </div>
         </div>
       </div>
-      <div id="hud" class="hidden">
-        <div class="top-left">
-          <div class="cash" id="cash">$250</div>
-          <div class="respect">RESPECT <b id="respect">0</b></div>
-          <div class="clock" id="clock">Golden Hour</div>
-        </div>
-        <div class="stars" id="stars"></div>
-        <canvas id="radar" width="210" height="210"></canvas>
-        <div class="mission" id="mission"></div>
-        <div class="speedo">
-          <div class="speed" id="speed">0</div>
-          <div class="unit">KM/H</div>
-          <div class="veh" id="veh">On foot</div>
-          <div class="nitro"><span id="nitro"></span></div>
-        </div>
-        <div class="hint" id="hint">WASD drive · E enter · Shift nitro · Space brake · T time · G contract · I AI · M mute</div>
-        <div class="subtitle" id="subtitle"></div>
-        <div class="toast" id="toast"></div>
-        <div id="help" class="hidden">
-          <div>
-            <h2>Controls</h2>
-            <p>On foot: WASD or arrows, Shift sprint, Space jump. In a car: W throttle, S brake, A/D steer, Space handbrake, Shift nitro.</p>
-            <p>E or F enters the nearest car. Stealing one raises heat. T cycles sunrise, day, golden hour, and neon night. G asks Vesper for a contract. Tab or I opens the AI director. R toggles Lumen FM. M mutes. H closes this.</p>
-          </div>
+    `;
+  }
+
+  renderLevels(save: SaveData): void {
+    this.screen = 'levels';
+    const groups = (['alpine', 'forest', 'canyon', 'snow'] as const).map((biome) => {
+      const cards = LEVELS.filter((l) => l.biome === biome).map((level) => {
+        const unlocked = isLevelUnlocked(save, level.index);
+        const prog = save.levels[level.id];
+        const stars = '★★★'.slice(0, prog?.stars ?? 0).padEnd(3, '☆');
+        return `
+          <button class="level-card ${unlocked ? '' : 'locked'}" data-level="${level.id}" ${unlocked ? '' : 'disabled'}>
+            <span class="badge" style="background:${BIOMES[biome].color}">${BIOMES[biome].badge}</span>
+            <strong>${level.index}. ${level.name}</strong>
+            <span class="diff">Difficulty ${'●'.repeat(level.difficulty)}${'○'.repeat(5 - level.difficulty)}</span>
+            <span class="stars">${unlocked ? stars : 'Locked'}</span>
+          </button>
+        `;
+      }).join('');
+      return `<section class="biome-block"><h2>${BIOMES[biome].name}</h2><div class="level-grid">${cards}</div></section>`;
+    }).join('');
+    this.root.innerHTML = `
+      <div class="menu-shell scroll-shell">
+        <div class="panel wide">
+          <header class="panel-head">
+            <button class="btn ghost" data-act="back">Back</button>
+            <h1>Levels</h1>
+            <span>${save.coins} coins</span>
+          </header>
+          ${groups}
         </div>
       </div>
-      <aside id="inspector" class="hidden">
-        <header>AI DIRECTOR</header>
-        <pre id="brain"></pre>
-      </aside>
-    </div>
-    `,
-  );
-
-  const title = host.querySelector<HTMLElement>("#title")!;
-  const hud = host.querySelector<HTMLElement>("#hud")!;
-  const inspector = host.querySelector<HTMLElement>("#inspector")!;
-  const help = host.querySelector<HTMLElement>("#help")!;
-  const brain = host.querySelector<HTMLElement>("#brain")!;
-  const radar = host.querySelector<HTMLCanvasElement>("#radar")!;
-  const ctx = radar.getContext("2d")!;
-  host.querySelector<HTMLButtonElement>("#play")!.addEventListener("click", onPlay);
-
-  let inspectorOn = false;
-
-  const bar = (label: string, value: number) => {
-    const width = Math.round(Math.max(0, Math.min(1, value)) * 12);
-    return `${label.padEnd(9)} ${"█".repeat(width)}${"░".repeat(12 - width)} ${value.toFixed(2)}`;
-  };
-
-  return {
-    setMode(mode) {
-      title.classList.toggle("hidden", mode === "play");
-      hud.classList.toggle("hidden", mode !== "play");
-    },
-    toggleInspector() {
-      inspectorOn = !inspectorOn;
-      inspector.classList.toggle("hidden", !inspectorOn);
-      return inspectorOn;
-    },
-    toggleHelp() {
-      help.classList.toggle("hidden");
-    },
-    setAudio(state) {
-      const hint = host.querySelector<HTMLElement>("#hint")!;
-      hint.dataset.muted = state.muted ? "1" : "0";
-      hint.dataset.radio = state.radio ? "1" : "0";
-    },
-    update(snap) {
-      host.querySelector("#cash")!.textContent = `$${Math.floor(snap.cash).toLocaleString("en-US")}`;
-      host.querySelector("#respect")!.textContent = String(snap.respect);
-      host.querySelector("#clock")!.textContent = phaseName(snap);
-      host.querySelector("#speed")!.textContent = String(Math.round(snap.player.speed * 3.6));
-      host.querySelector("#veh")!.textContent = snap.player.vehicleName ?? "On foot";
-      const nitro = host.querySelector<HTMLElement>("#nitro")!;
-      nitro.style.width = `${Math.round(snap.nitro * 100)}%`;
-      const stars = host.querySelector("#stars")!;
-      stars.innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < snap.wanted.stars ? "on" : ""}"></i>`).join("");
-      const mission = host.querySelector("#mission")!;
-      const contract = snap.mission;
-      mission.innerHTML = contract
-        ? `<p class="kicker">${contract.status}</p><h3>${escapeHtml(contract.title)}</h3><p>${escapeHtml(snap.objective)}</p><p class="time">${Math.max(0, Math.ceil(contract.timeLeft))}s</p>`
-        : `<p class="kicker">open air</p><h3>No contract</h3><p>${escapeHtml(snap.objective)}</p>`;
-      const toast = host.querySelector<HTMLElement>("#toast")!;
-      toast.textContent = snap.toast;
-      toast.style.opacity = String(snap.toast ? snap.toastAlpha : 0);
-      host.querySelector("#subtitle")!.textContent = snap.radio;
-      if (inspectorOn) brain.textContent = brainText(snap, bar);
-      drawRadar(ctx, snap);
-    },
-  };
-}
-
-function phaseName(snap: Snapshot): string {
-  if (snap.sky.night > 0.62) return "Neon Night";
-  if (snap.sky.golden > 0.45) return "Golden Hour";
-  if (snap.sky.sunrise > 0.35) return "Sunrise";
-  if (snap.sky.sunDir.y > 0.75) return "High Noon";
-  return "Daylight";
-}
-
-function brainText(snap: Snapshot, bar: (label: string, value: number) => string): string {
-  const director = snap.director;
-  const lines = [
-    `GOAL   ${director.goal.toUpperCase()}   ${director.goalScore.toFixed(2)}`,
-    director.strategy,
-    "",
-    "GOAL UTILITIES",
-    bar("patrol", director.utilities.patrol),
-    bar("intercept", director.utilities.intercept),
-    bar("contain", director.utilities.contain),
-    bar("search", director.utilities.search),
-    "",
-    `HEAT ${snap.wanted.heat.toFixed(1)}   STARS ${snap.wanted.stars}   LOS ${snap.wanted.los ? "YES" : "BROKEN"}`,
-    `HIDDEN ${snap.wanted.hiddenTime.toFixed(1)}s   BUST ${Math.round(snap.wanted.bust * 100)}%   UNITS SEEING ${director.losCount}`,
-    snap.wanted.cone
-      ? `SEARCH CONE  ${snap.wanted.cone.length.toFixed(0)}m  ${(snap.wanted.cone.angle * 57).toFixed(0)}° along last escape vector`
-      : "SEARCH CONE  idle",
-    "",
-    "SQUAD ORDERS",
-    ...director.orders.map((order) => `${order.id.padEnd(16)} ${order.role.padEnd(12)} u=${order.utility.toFixed(2)}  ${order.reason}`),
-    "",
-    "PLAYSTYLE  " + snap.playstyle.dominant,
-    bar("speed", snap.playstyle.speed),
-    bar("getaway", snap.playstyle.getaway),
-    bar("stealth", snap.playstyle.stealth),
-    bar("stunt", snap.playstyle.stunt),
-    "",
-    snap.mission ? `CONTRACT  ${snap.mission.title}` : "CONTRACT  none",
-    snap.mission ? snap.mission.reason : "The director is still reading how you move. Press G to force a contract.",
-    snap.mission ? `DIALOGUE  ${snap.mission.dialogue[snap.mission.line] ?? ""}` : "",
-  ];
-  return lines.join("\n");
-}
-
-function drawRadar(ctx: CanvasRenderingContext2D, snap: Snapshot): void {
-  const size = 210;
-  const minX = -180;
-  const maxX = 180;
-  const minZ = -170;
-  const maxZ = 170;
-  const project = (x: number, z: number) => ({
-    x: ((x - minX) / (maxX - minX)) * size,
-    y: ((z - minZ) / (maxZ - minZ)) * size,
-  });
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = "rgba(6, 8, 18, 0.82)";
-  ctx.fillRect(0, 0, size, size);
-  const shore = project(0, snap.city.sandZ).y;
-  ctx.fillStyle = "rgba(214, 176, 96, 0.35)";
-  ctx.fillRect(0, shore, size, project(0, snap.city.waterZ).y - shore);
-  ctx.fillStyle = "rgba(18, 120, 150, 0.45)";
-  ctx.fillRect(0, project(0, snap.city.waterZ).y, size, size);
-  ctx.strokeStyle = "rgba(220, 230, 255, 0.35)";
-  ctx.lineWidth = 2;
-  for (const road of snap.city.roads) {
-    const a = project(road.minX, road.minZ);
-    const b = project(road.maxX, road.maxZ);
-    ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    `;
   }
-  if (snap.wanted.cone) {
-    const origin = project(snap.wanted.cone.x, snap.wanted.cone.z);
-    const angle = Math.atan2(snap.wanted.cone.dirZ, snap.wanted.cone.dirX);
-    const len = (snap.wanted.cone.length / (maxX - minX)) * size;
-    ctx.fillStyle = "rgba(176, 92, 255, 0.28)";
-    ctx.beginPath();
-    ctx.moveTo(origin.x, origin.y);
-    ctx.arc(origin.x, origin.y, len, angle - snap.wanted.cone.angle / 2, angle + snap.wanted.cone.angle / 2);
-    ctx.closePath();
-    ctx.fill();
+
+  renderGarage(save: SaveData, spec: VehicleSpec): void {
+    this.screen = 'garage';
+    const unlocked = isVehicleUnlocked(save, spec.id);
+    const paint = save.paints[spec.id] ?? spec.defaultPaint;
+    const list = VEHICLES.map((v) => `
+      <button class="veh-chip ${v.id === spec.id ? 'active' : ''}" data-vehicle="${v.id}">
+        ${v.name}${isVehicleUnlocked(save, v.id) ? '' : ' · ' + v.unlockCost}
+      </button>
+    `).join('');
+    const swatches = PAINTS.map((p, i) => `
+      <button class="swatch ${i === paint ? 'active' : ''}" data-paint="${i}" style="background:#${p.hex.toString(16).padStart(6, '0')}" title="${p.name}"></button>
+    `).join('');
+    this.root.innerHTML = `
+      <div class="menu-shell garage-shell">
+        <div class="panel garage-panel">
+          <header class="panel-head">
+            <button class="btn ghost" data-act="back">Back</button>
+            <h1>Garage</h1>
+            <span>${save.coins} coins</span>
+          </header>
+          <div class="veh-list">${list}</div>
+          <h2>${spec.name}</h2>
+          <div class="menu-actions">
+            ${unlocked
+              ? `<button class="btn primary" data-act="select-vehicle" data-vehicle="${spec.id}">SELECT</button>`
+              : `<button class="btn primary" data-act="unlock-vehicle" data-vehicle="${spec.id}">UNLOCK · ${spec.unlockCost}</button>`}
+          </div>
+          <p class="lede">${spec.blurb}</p>
+          ${stat('Torque', spec.torque)}
+          ${stat('Grip', spec.grip)}
+          ${stat('Speed', spec.maxSpeed / 36)}
+          ${stat('Suspension', spec.suspension)}
+          <div class="swatches">${swatches}</div>
+          <label class="toggle">
+            <input type="checkbox" data-act="unlock-all" ${save.unlockAll ? 'checked' : ''}/>
+            Free Test Drive / Unlock All
+          </label>
+        </div>
+      </div>
+    `;
   }
-  for (const car of snap.vehicles) {
-    if (!car.active) continue;
-    const p = project(car.x, car.z);
-    ctx.fillStyle = car.kind === "police" ? "#ff4d6a" : car.kind === "convoy" ? "#ffb703" : car.occupied ? "#3df0ff" : "#f4f7ff";
-    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
-    if (car.kind === "police") {
-      const angle = Math.atan2(Math.sin(car.heading), Math.cos(car.heading));
-      ctx.fillStyle = "rgba(255, 77, 106, 0.18)";
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.arc(p.x, p.y, 28, angle - 0.55, angle + 0.55);
-      ctx.closePath();
-      ctx.fill();
+
+  renderPlay(info: HudPlay): void {
+    this.screen = 'play';
+    this.root.innerHTML = `
+      <div class="hud">
+        <div class="hud-tl">
+          <strong>${info.level.name}</strong>
+          <span>CP ${info.checkpoint}/${info.checkpointTotal}</span>
+          <span>${formatTime(info.time)}</span>
+        </div>
+        <div class="hud-tr">
+          <span class="coin-pill">${info.coins}</span>
+          <button class="icon-btn" data-act="pause" title="Pause">❚❚</button>
+          <button class="icon-btn" data-act="reset" title="Reset">↺</button>
+          <button class="icon-btn" data-act="mute" title="Sound">${info.muted ? '🔇' : '🔊'}</button>
+          <button class="icon-btn" data-act="camera" title="Camera">${info.cam}</button>
+        </div>
+        <div class="hud-bl touch-only">
+          <button class="pad" data-hold="left">◀</button>
+          <button class="pad" data-hold="right">▶</button>
+        </div>
+        <div class="hud-br touch-only">
+          <button class="pill ${info.fourWd ? 'on' : ''}" data-act="fourwd">4WD</button>
+          <button class="pill" data-hold="boost">BOOST</button>
+          <button class="pedal brake" data-hold="brake">BRAKE</button>
+          <button class="pedal gas" data-hold="gas">GAS</button>
+        </div>
+        <div class="hud-bc">
+          <div class="speedo"><b>${Math.round(info.speedKmh)}</b><small>km/h</small></div>
+          <div class="gear">${info.fourWd ? '4WD LOW' : '2WD HIGH'} · BOOST ${Math.round(info.boost * 100)}%</div>
+        </div>
+      </div>
+    `;
+  }
+
+  updatePlay(info: HudPlay): void {
+    if (this.screen !== 'play') {
+      this.renderPlay(info);
+      return;
     }
+    const tl = this.root.querySelector('.hud-tl');
+    if (tl) {
+      tl.innerHTML = `<strong>${info.level.name}</strong><span>CP ${info.checkpoint}/${info.checkpointTotal}</span><span>${formatTime(info.time)}</span>`;
+    }
+    const coins = this.root.querySelector('.coin-pill');
+    if (coins) coins.textContent = String(info.coins);
+    const speed = this.root.querySelector('.speedo b');
+    if (speed) speed.textContent = String(Math.round(info.speedKmh));
+    const gear = this.root.querySelector('.gear');
+    if (gear) gear.textContent = `${info.fourWd ? '4WD LOW' : '2WD HIGH'} · BOOST ${Math.round(info.boost * 100)}%`;
+    const four = this.root.querySelector('.hud-br .pill');
+    if (four) four.classList.toggle('on', info.fourWd);
+    const mute = this.root.querySelector('[data-act="mute"]');
+    if (mute) mute.textContent = info.muted ? '🔇' : '🔊';
+    const cam = this.root.querySelector('[data-act="camera"]');
+    if (cam) cam.textContent = info.cam;
   }
-  if (snap.marker) {
-    const p = project(snap.marker.x, snap.marker.z);
-    ctx.strokeStyle = "#ffe14a";
-    ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+
+  renderPause(): void {
+    this.screen = 'pause';
+    this.root.insertAdjacentHTML('beforeend', `
+      <div class="modal">
+        <div class="menu-card compact">
+          <h1>Paused</h1>
+          <div class="menu-actions">
+            <button class="btn primary" data-act="resume">RESUME</button>
+            <button class="btn" data-act="reset">RESET CHECKPOINT</button>
+            <button class="btn" data-act="quit">QUIT TO MENU</button>
+          </div>
+        </div>
+      </div>
+    `);
   }
-  const player = project(snap.player.x, snap.player.z);
-  ctx.save();
-  ctx.translate(player.x, player.y);
-  ctx.rotate(snap.player.heading);
-  ctx.fillStyle = "#3df0ff";
-  ctx.beginPath();
-  ctx.moveTo(7, 0);
-  ctx.lineTo(-5, 4);
-  ctx.lineTo(-5, -4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-  ctx.strokeStyle = "rgba(61, 240, 255, 0.8)";
-  ctx.strokeRect(1, 1, size - 2, size - 2);
+
+  renderComplete(level: LevelDef, time: number, stars: number, coins: number, hasNext: boolean): void {
+    this.screen = 'complete';
+    this.root.innerHTML = `
+      <div class="modal">
+        <div class="menu-card compact">
+          <p class="kicker">${level.name}</p>
+          <h1>Trail Complete</h1>
+          <p class="stars big">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</p>
+          <p class="lede">Time ${formatTime(time)} · +${coins} coins</p>
+          <div class="menu-actions">
+            ${hasNext ? '<button class="btn primary" data-act="next">NEXT LEVEL</button>' : ''}
+            <button class="btn" data-act="replay">REPLAY</button>
+            <button class="btn ghost" data-act="quit">LEVELS</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private handleClick(e: Event): void {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act], [data-level], [data-vehicle], [data-paint]');
+    if (!el) return;
+    const act = el.dataset.act;
+    if (el.dataset.level && !act) this.onSelectLevel?.(el.dataset.level);
+    if (el.dataset.vehicle && !act) this.onSelectVehicle?.(el.dataset.vehicle as VehicleId);
+    if (el.dataset.paint && !act) this.onPaint?.(Number(el.dataset.paint));
+    if (act === 'play') this.onPlay?.();
+    if (act === 'levels') this.onLevels?.();
+    if (act === 'garage') this.onGarage?.();
+    if (act === 'back' || act === 'quit') this.onBack?.();
+    if (act === 'select-vehicle' && el.dataset.vehicle) this.onSelectVehicle?.(el.dataset.vehicle as VehicleId);
+    if (act === 'unlock-vehicle' && el.dataset.vehicle) this.onUnlockVehicle?.(el.dataset.vehicle as VehicleId);
+    if (act === 'unlock-all') this.onUnlockAll?.((el as HTMLInputElement).checked);
+    if (act === 'resume') this.onResume?.();
+    if (act === 'reset') this.onReset?.();
+    if (act === 'pause') this.onPause?.();
+    if (act === 'mute') this.onMute?.();
+    if (act === 'camera') this.onCamera?.();
+    if (act === 'fourwd') this.onFourWd?.();
+    if (act === 'next') this.onNext?.();
+    if (act === 'replay') this.onReplay?.();
+  }
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
+function stat(label: string, value: number): string {
+  const pct = Math.round(Math.max(0.12, Math.min(1, value)) * 100);
+  return `<div class="stat"><span>${label}</span><i style="width:${pct}%"></i></div>`;
 }
