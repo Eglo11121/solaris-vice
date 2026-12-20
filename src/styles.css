@@ -124,7 +124,9 @@ h2 { margin: 16px 0 8px; font-size: 18px; }
 .hud-tl span { color: var(--muted); font-size: 13px; }
 .hud-tr {
   top: max(12px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right));
+  right: max(16px, calc(env(safe-area-inset-right) + 12px));
+  max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  flex-wrap: nowrap;
 }
 .coin-pill, .icon-btn, .pill, .pad, .pedal {
   background: var(--card);
@@ -132,22 +134,63 @@ h2 { margin: 16px 0 8px; font-size: 18px; }
   backdrop-filter: blur(12px);
 }
 .coin-pill { padding: 8px 12px; border-radius: 999px; }
-.icon-btn { width: 40px; height: 40px; border-radius: 12px; }
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.cam-btn {
+  width: auto;
+  min-width: 62px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
 .hud-bl {
   left: max(12px, env(safe-area-inset-left));
   bottom: max(14px, env(safe-area-inset-bottom));
 }
 .hud-br {
-  right: max(12px, env(safe-area-inset-right));
+  right: max(14px, calc(env(safe-area-inset-right) + 10px));
   bottom: max(14px, env(safe-area-inset-bottom));
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  max-width: 46vw;
+  gap: 8px;
+  max-width: min(58vw, calc(100vw - 168px));
 }
-.pad, .pedal { width: 64px; height: 64px; border-radius: 18px; font-size: 22px; }
+.pad, .pedal {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  font-size: 22px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.pedal {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 0 6px;
+  white-space: nowrap;
+}
 .pedal.gas { background: rgba(63, 107, 69, 0.78); }
 .pedal.brake { background: rgba(122, 52, 36, 0.78); }
-.pill { min-width: 64px; height: 40px; border-radius: 999px; padding: 0 12px; }
+.pill {
+  min-width: 58px;
+  height: 40px;
+  border-radius: 999px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
 .pill.on { background: var(--amber); color: #24180a; font-weight: 800; }
 .hud-bc {
   left: 50%;
@@ -180,11 +223,24 @@ h2 { margin: 16px 0 8px; font-size: 18px; }
 @media (max-width: 900px), (max-height: 500px), (pointer: coarse) {
   .title-shell, .garage-shell { align-items: flex-end; justify-content: center; }
   .menu-card, .garage-panel { width: min(520px, calc(100% - 8px)); }
-  .hud-bc { bottom: max(78px, calc(env(safe-area-inset-bottom) + 70px)); }
+  .hud-bc {
+    top: max(10px, env(safe-area-inset-top));
+    bottom: auto;
+    transform: translateX(-50%) scale(0.86);
+  }
   .hud-tl { max-width: 42vw; }
   .touch-only { display: flex; }
   .garage-shell { justify-content: flex-end; align-items: flex-end; }
   .garage-panel { width: min(360px, 52vw); }
+  .hud-tr { right: max(14px, calc(env(safe-area-inset-right) + 10px)); gap: 6px; }
+  .icon-btn { width: 36px; height: 36px; }
+  .cam-btn { min-width: 58px; height: 36px; font-size: 11px; padding: 0 8px; }
+  .coin-pill { padding: 6px 10px; font-size: 13px; }
+  .pad, .pedal { width: 58px; height: 52px; border-radius: 16px; }
+  .pad { font-size: 20px; }
+  .pedal { font-size: 11px; }
+  .pill { min-width: 54px; height: 36px; font-size: 11px; padding: 0 8px; }
+  .hud-br { gap: 7px; max-width: min(62vw, calc(100vw - 150px)); }
 }
 
 @media (max-height: 420px) {
@@ -200,11 +256,22 @@ h2 { margin: 16px 0 8px; font-size: 18px; }
   .lede { display: none; }
   .hud-bc {
     left: 50%;
-    bottom: max(62px, calc(env(safe-area-inset-bottom) + 56px));
-    transform: translateX(-50%) scale(0.82);
+    top: max(8px, env(safe-area-inset-top));
+    bottom: auto;
+    transform: translateX(-50%) scale(0.78);
   }
   .hud-bl, .hud-br { bottom: max(8px, env(safe-area-inset-bottom)); }
-  .pad, .pedal { width: 48px; height: 48px; }
-  .hud-tr { transform: scale(0.88); transform-origin: top right; }
-  .hud-br { max-width: 42vw; }
+  .pad, .pedal { width: 56px; height: 48px; }
+  .pad { font-size: 18px; }
+  .pedal { font-size: 10px; letter-spacing: 0.02em; }
+  .pill { min-width: 50px; height: 34px; font-size: 10px; padding: 0 8px; }
+  .hud-tr {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(12px, calc(env(safe-area-inset-right) + 10px));
+    gap: 5px;
+  }
+  .icon-btn { width: 34px; height: 34px; border-radius: 10px; }
+  .cam-btn { min-width: 56px; height: 34px; font-size: 11px; }
+  .hud-br { max-width: min(64vw, calc(100vw - 140px)); gap: 6px; }
+  .hud-bl { gap: 8px; }
 }

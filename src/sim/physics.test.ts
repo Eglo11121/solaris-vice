@@ -56,6 +56,24 @@ describe('vehicle physics', () => {
     expect(drive(true)).toBeGreaterThan(drive(false));
   });
 
+  it('yaws left when steer is negative and right when steer is positive', () => {
+    const spec = VEHICLES[0];
+    const terrain = createTerrain(LEVELS[0]);
+    const start = LEVELS[0].trail[0];
+    const drive = (steer: number) => {
+      let state = createVehicleState(start.x, start.y, start.z, 0, spec);
+      for (let i = 0; i < 40; i++) {
+        state = stepVehicle(state, { throttle: 1, brake: 0, steer, boost: false, fourWd: false }, spec, terrain, 1 / 30);
+      }
+      return state;
+    };
+    const left = drive(-1);
+    const right = drive(1);
+    expect(left.heading).toBeGreaterThan(0.04);
+    expect(right.heading).toBeLessThan(-0.04);
+    expect(left.x).toBeGreaterThan(right.x);
+  });
+
   it('consumes boost while boosting and recharges afterward', () => {
     const spec = VEHICLES[0];
     const terrain = createTerrain(LEVELS[0]);

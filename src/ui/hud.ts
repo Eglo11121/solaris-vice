@@ -154,7 +154,7 @@ export class Hud {
           <button class="icon-btn" data-act="pause" title="Pause">❚❚</button>
           <button class="icon-btn" data-act="reset" title="Reset">↺</button>
           <button class="icon-btn" data-act="mute" title="Sound">${info.muted ? '🔇' : '🔊'}</button>
-          <button class="icon-btn" data-act="camera" title="Camera">${info.cam}</button>
+          <button class="icon-btn cam-btn" data-act="camera" title="Camera">${info.cam}</button>
         </div>
         <div class="hud-bl touch-only">
           <button class="pad" data-hold="left">◀</button>

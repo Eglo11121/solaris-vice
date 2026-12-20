@@ -1,6 +1,6 @@
 {
   "name": "solaris-vice",
-  "version": "2.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "Solaris Offroad 4x4 — sunlit 3D mountain trail driving with progressive levels",
   "type": "module",
