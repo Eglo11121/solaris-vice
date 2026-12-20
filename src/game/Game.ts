@@ -158,7 +158,10 @@ export class Game {
       this.audio.setMuted(this.save.muted);
       this.persist();
     };
-    this.hud.onCamera = () => this.chase.cycle();
+    this.hud.onCamera = () => {
+      this.chase.cycle();
+      if (this.state) this.chase.snapBehind(this.state, this.spec);
+    };
     this.hud.onFourWd = () => {
       this.input.fourWd = !this.input.fourWd;
     };
@@ -333,7 +336,10 @@ export class Game {
     if (!this.state || !this.terrain || !this.visual || !this.world) return;
     const input = this.input.sample();
     if (input.pause) this.pause();
-    if (input.camera) this.chase.cycle();
+    if (input.camera) {
+      this.chase.cycle();
+      this.chase.snapBehind(this.state, this.spec);
+    }
     if (input.reset) this.resetCheckpoint();
     this.input.consumePulses();
     if (this.mode !== 'play' || !this.state) return;
@@ -391,7 +397,7 @@ export class Game {
       if (sample.inWater || sample.surface === 'mud') this.audio.splash();
     }
 
-    syncVehicleVisual(this.visual, this.state, this.spec);
+    syncVehicleVisual(this.visual, this.state, this.spec, input.brake > 0);
     this.chase.update(this.state, this.spec, dt);
     if (this.atmo) followSun(this.atmo, this.state.x, this.state.y, this.state.z);
     this.audio.updateEngine(this.state.rpm, this.state.speed, this.state.lastSurface, true);

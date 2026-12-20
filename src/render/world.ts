@@ -365,18 +365,19 @@ function addArch(
 ): void {
   const postMat = new MeshStandardMaterial({ color: 0x5a4030, roughness: 0.7 });
   const cloth = new MeshStandardMaterial({ color, roughness: 0.55, side: DoubleSide });
+  const postH = 6.8;
   for (const sx of [-1, 1]) {
-    const post = new Mesh(new CylinderGeometry(0.1, 0.12, 3.4, 8), postMat);
-    post.position.set(x + Math.cos(heading) * 3.3 * sx, y + 1.7, z - Math.sin(heading) * 3.3 * sx);
+    const post = new Mesh(new CylinderGeometry(0.12, 0.14, postH, 8), postMat);
+    post.position.set(x + Math.cos(heading) * 3.3 * sx, y + postH * 0.5, z - Math.sin(heading) * 3.3 * sx);
     post.castShadow = true;
     root.add(post);
   }
-  const beam = new Mesh(new BoxGeometry(6.8, 0.16, 0.16), postMat);
-  beam.position.set(x, y + 3.35, z);
+  const beam = new Mesh(new BoxGeometry(6.8, 0.18, 0.18), postMat);
+  beam.position.set(x, y + postH - 0.08, z);
   beam.rotation.y = heading;
   root.add(beam);
-  const banner = new Mesh(new PlaneGeometry(1.3, 0.85), cloth);
-  banner.position.set(x, y + 2.7, z);
+  const banner = new Mesh(new PlaneGeometry(1.45, 0.9), cloth);
+  banner.position.set(x, y + postH - 1.15, z);
   banner.rotation.y = heading;
   root.add(banner);
   banners.push(banner);
@@ -433,7 +434,7 @@ export function buildWorld(level: LevelDef, terrain: TerrainData): WorldVisual {
     new BoxGeometry(8.2, 0.28, 0.4),
     new MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.45 }),
   );
-  gantry.position.set(finishP.x, finishS.height + 3.7, finishP.z);
+  gantry.position.set(finishP.x, finishS.height + 7.05, finishP.z);
   gantry.rotation.y = finishP.heading;
   root.add(gantry);
 

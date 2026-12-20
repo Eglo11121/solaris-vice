@@ -192,7 +192,9 @@ export function stepVehicle(
 
   const ice = next.lastSurface === 'ice' || next.lastSurface === 'snow' ? 0.72 : 1;
   const turn = next.steer * spec.turnRate * ice * (0.35 + Math.min(1, Math.abs(next.speed) / 10));
-  next.heading = wrapAngle(next.heading + turn * Math.sign(next.speed || 1) * dt * (next.airborne ? 0.45 : 1));
+  // Chase camera looks along +Z at heading 0, so screen-right is world -X.
+  // Positive steer (Right) must decrease heading to yaw toward screen-right.
+  next.heading = wrapAngle(next.heading - turn * Math.sign(next.speed || 1) * dt * (next.airborne ? 0.45 : 1));
 
   next.x += Math.sin(next.heading) * next.speed * dt;
   next.z += Math.cos(next.heading) * next.speed * dt;

@@ -56,7 +56,7 @@ export function createVehicleVisual(spec: VehicleSpec, paintIndex: number): Vehi
   const glass = mat(0x8fb4c8, { roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.55 });
   const rubber = mat(0x1a1a1a, { roughness: 0.92, metalness: 0.04 });
   const light = mat(0xfff1c8, { roughness: 0.2, metalness: 0.1, emissive: 0xffe2a0, emissiveIntensity: 0.55 });
-  const tail = mat(0x8a1810, { roughness: 0.35, metalness: 0.2, emissive: 0x661008, emissiveIntensity: 0.4 });
+  const tail = mat(0xff3a28, { roughness: 0.28, metalness: 0.18, emissive: 0xff2418, emissiveIntensity: 1.15 });
 
   const chassis = new Mesh(new BoxGeometry(spec.bodyWidth * 0.92, spec.bodyHeight * 0.28, spec.bodyLength * 0.92), dark);
   chassis.position.y = spec.rideHeight * 0.15;
@@ -132,9 +132,10 @@ export function createVehicleVisual(spec: VehicleSpec, paintIndex: number): Vehi
     hl.position.set(sx * spec.bodyWidth * 0.32, spec.rideHeight * 0.48, spec.bodyLength * 0.42);
     body.add(hl);
     lights.push(hl);
-    const tl = new Mesh(new BoxGeometry(0.16, 0.08, 0.05), tail);
-    tl.position.set(sx * spec.bodyWidth * 0.34, spec.rideHeight * 0.42, -spec.bodyLength * 0.44);
+    const tl = new Mesh(new BoxGeometry(0.2, 0.1, 0.06), tail);
+    tl.position.set(sx * spec.bodyWidth * 0.34, spec.rideHeight * 0.42, -spec.bodyLength * 0.45);
     body.add(tl);
+    lights.push(tl);
   }
 
   if (spec.id === 'baja-trophy') {
@@ -166,7 +167,7 @@ export function createVehicleVisual(spec: VehicleSpec, paintIndex: number): Vehi
   return { root, body, wheels, lights };
 }
 
-export function syncVehicleVisual(visual: VehicleVisual, state: VehicleState, spec: VehicleSpec): void {
+export function syncVehicleVisual(visual: VehicleVisual, state: VehicleState, spec: VehicleSpec, braking = false): void {
   visual.root.position.set(state.x, state.y - spec.rideHeight - spec.wheelRadius, state.z);
   visual.root.rotation.set(0, state.heading, 0);
   visual.body.rotation.set(state.pitch, 0, state.roll);
@@ -177,8 +178,15 @@ export function syncVehicleVisual(visual: VehicleVisual, state: VehicleState, sp
     const ground = contact ? contact.ground : state.y - spec.rideHeight - spec.wheelRadius;
     const localY = ground + spec.wheelRadius - (state.y - spec.rideHeight - spec.wheelRadius);
     wheel.position.y = localY;
-    const steer = i < 2 ? state.steer : 0;
+    // Negative yaw turns the wheels toward world -X, which is screen-right in chase view.
+    const steer = i < 2 ? -state.steer : 0;
     wheel.rotation.set(state.wheelSpin, steer, 0);
+  }
+  for (const lamp of visual.lights) {
+    const material = lamp.material as MeshStandardMaterial;
+    if (material.emissive.r > 0.7 && material.emissive.g < 0.3) {
+      material.emissiveIntensity = braking ? 2.4 : 1.15;
+    }
   }
 }
 
