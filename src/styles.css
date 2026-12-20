@@ -56,7 +56,7 @@ button {
 #play-hud { display: none; }
 #ui[data-mode="play"] #play-hud { display: block; }
 #ui[data-mode="photo"] #play-hud { display: none; }
-.mission { position: absolute; top: 18px; left: 18px; padding: 12px 14px; max-width: 320px; min-height: 18px; }
+.mission { position: absolute; top: 168px; left: 18px; padding: 10px 12px; max-width: 280px; min-height: 18px; font-size: 12px; }
 .prompt { position: absolute; top: 42%; left: 50%; transform: translateX(-50%); padding: 10px 16px; letter-spacing: 0.14em; font-size: 14px; }
 .prompt:empty, .mission:empty, .banner:empty { display: none; }
 .banner {
@@ -82,6 +82,25 @@ button {
 .nitro { margin-top: 8px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
 .nitro span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan), var(--magenta)); }
 .radio { position: absolute; right: 18px; bottom: 18px; padding: 12px 14px; color: white; letter-spacing: 0.08em; }
+.lap-card { position: absolute; top: 18px; left: 168px; padding: 8px 12px; text-align: center; min-width: 118px; z-index: 2; }
+.lap-card b { display: block; letter-spacing: 0.14em; font-size: 12px; color: var(--gold); }
+.lap-card span { display: block; font-variant-numeric: tabular-nums; font-size: 18px; }
+.lap-card small { color: rgba(255,255,255,0.7); }
+.online-pill {
+  position: absolute; top: 18px; left: 18px; padding: 8px 12px; border-radius: 999px;
+  background: rgba(8,16,18,0.72); border: 1px solid rgba(80,255,170,0.45); color: #9dffc8;
+  letter-spacing: 0.08em; font-size: 12px; pointer-events: none;
+}
+.mission-card { position: absolute; left: 18px; top: 58px; padding: 10px 12px; width: min(240px, 42vw); cursor: pointer; }
+.mission-card b, .mission-card small { display: block; }
+.mission-card small { color: rgba(255,255,255,0.72); margin-top: 4px; }
+#rankline { margin-top: 4px; font-size: 11px; letter-spacing: 0.12em; color: var(--cyan); }
+#missions { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 18px; width: min(420px, calc(100% - 24px)); }
+#missions.open { display: block; }
+#mission-list { display: grid; gap: 8px; margin: 10px 0; }
+#mission-list button, #next-mission, #close-missions { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.08); text-align: left; }
+#next-mission, #close-missions { margin-top: 8px; background: linear-gradient(90deg, #ff2f86, #ffb15a); }
+.audio-btn { min-width: 92px; }
 #pause, #contracts {
   display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   padding: 22px; width: min(420px, calc(100% - 32px));
@@ -131,9 +150,10 @@ html, body, #app, #view, #ui, button {
 #scoreline { margin-top: 6px; font-size: 11px; letter-spacing: 0.08em; color: var(--gold); }
 .hud-btn { position: absolute; padding: 10px 12px; color: white; letter-spacing: 0.08em; font-size: 12px; }
 #mute-btn { right: 18px; bottom: 64px; }
-#time-btn { right: 92px; bottom: 64px; }
-#garage-btn { right: 168px; bottom: 64px; }
-#repair-btn { right: 236px; bottom: 64px; }
+#time-btn { right: 118px; bottom: 64px; }
+#garage-btn { right: 214px; bottom: 64px; }
+#repair-btn { right: 286px; bottom: 64px; }
+#mission-btn { right: 368px; bottom: 64px; }
 #touch-pad { display: none; }
 #ui[data-touch="1"] #touch-pad { display: block; }
 #ui[data-touch="1"] .legend.mini { display: none; }
@@ -154,7 +174,7 @@ html, body, #app, #view, #ui, button {
 .fly-only { display: none; }
 #ui[data-flying="1"] .fly-only { display: inline-flex; align-items: center; justify-content: center; }
 #ui[data-flying="1"] [data-hold="Space"] { content: none; }
-#chat-dock { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 8px; width: min(360px, calc(100% - 24px)); }
+#chat-dock { position: absolute; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 8px; width: min(280px, calc(100% - 24px)); z-index: 3; }
 #chat-dock.mp { display: flex; }
 #chat-toggle { padding: 8px 12px; color: white; }
 #chat-badge { display: none; min-width: 18px; height: 18px; border-radius: 99px; background: var(--magenta); align-items: center; justify-content: center; font-style: normal; font-size: 11px; }
@@ -184,20 +204,25 @@ html, body, #app, #view, #ui, button {
 #bound-warn.show { display: block; }
 
 @media (max-width: 920px), (pointer: coarse) {
-  .mission { top: max(52px, calc(env(safe-area-inset-top) + 46px)); left: max(10px, env(safe-area-inset-left)); max-width: 52vw; font-size: 12px; }
+  .mission { top: max(118px, calc(env(safe-area-inset-top) + 108px)); left: max(10px, env(safe-area-inset-left)); max-width: 52vw; font-size: 12px; }
   .wanted-wrap { top: max(52px, calc(env(safe-area-inset-top) + 46px)); right: max(10px, env(safe-area-inset-right)); max-width: 42vw; }
   #minimap { width: 84px; height: 84px; left: max(10px, env(safe-area-inset-left)); bottom: 196px; }
   .gauge { width: 108px; left: auto; right: max(10px, env(safe-area-inset-right)); transform: none; bottom: 196px; padding: 6px 8px; }
   .speed { font-size: 30px; }
-  .vehicle-tag, .radio, #mute-btn { display: none; }
-  .health-wrap { top: max(108px, calc(env(safe-area-inset-top) + 100px)); left: max(10px, env(safe-area-inset-left)); }
-  #ui[data-touch="1"] #garage-btn, #ui[data-touch="1"] #repair-btn {
+  .vehicle-tag, .radio { display: none; }
+  .health-wrap { top: max(148px, calc(env(safe-area-inset-top) + 136px)); left: max(10px, env(safe-area-inset-left)); }
+  .lap-card { top: max(84px, calc(env(safe-area-inset-top) + 78px)); left: max(8px, env(safe-area-inset-left)); min-width: 96px; padding: 6px 8px; }
+  .online-pill { top: max(52px, calc(env(safe-area-inset-top) + 46px)); left: max(8px, env(safe-area-inset-left)); max-width: 46vw; }
+  .mission-card { top: max(132px, calc(env(safe-area-inset-top) + 124px)); left: max(8px, env(safe-area-inset-left)); width: min(200px, 48vw); }
+  #ui[data-touch="1"] #garage-btn, #ui[data-touch="1"] #repair-btn, #ui[data-touch="1"] #mute-btn, #ui[data-touch="1"] #mission-btn {
     display: block; bottom: auto; top: max(8px, env(safe-area-inset-top));
   }
   #ui[data-touch="1"] #time-btn { display: none; }
   #garage-btn { right: max(8px, env(safe-area-inset-right)); }
   #repair-btn { right: 78px; }
-  #chat-dock { top: max(52px, calc(env(safe-area-inset-top) + 46px)); }
+  #mute-btn { right: 148px; }
+  #mission-btn { right: 248px; }
+  #chat-dock { top: max(52px, calc(env(safe-area-inset-top) + 46px)); width: min(160px, 42vw); }
 }
 
 @media (orientation: portrait) and (max-width: 920px) {

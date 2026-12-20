@@ -1,20 +1,33 @@
 import { clamp } from './math';
+import {
+  CIRCUIT,
+  circuitWaypoints,
+  isInInfield,
+  isOnPitLane,
+  isOnRunoff,
+  isOnTrack,
+  isPitOpening,
+  nearestOnCircuit,
+  polar,
+  sampleCircuit,
+  snapToCircuit,
+} from './circuit';
 
 /** Half-width of a driveable roadway in meters. */
-export const ROAD_HALF = 8;
+export const ROAD_HALF = CIRCUIT.halfWidth;
 
 export const AVENUE_X = [-160, -96, -32, 32, 96, 160];
 export const STREET_Z = [-128, -64, 0, 64];
-export const COASTAL_Z = 120;
+export const COASTAL_Z = sampleCircuit(CIRCUIT.startT).z;
 
 export const CITY = {
   minX: -210,
   maxX: 210,
   minZ: -180,
-  maxZ: 150,
+  maxZ: 170,
 };
 
-export const OCEAN_Z = 162;
+export const OCEAN_Z = 168;
 export const BOARDWALK_Z = 142;
 
 export const PIER = {
@@ -49,40 +62,16 @@ export interface Building {
   style: BuildingStyle;
   billboard?: string;
   facing: number;
-  /** Narrow tower used by Palm Spire so the helipad reads as a spire. */
   spire?: boolean;
 }
 
-const ROAD_Z0 = STREET_Z[0];
-const ROAD_Z1 = COASTAL_Z;
-const ROAD_X0 = AVENUE_X[0];
-const ROAD_X1 = AVENUE_X[AVENUE_X.length - 1];
-
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const l2 = dx * dx + dz * dz || 1;
-  let t = ((px - ax) * dx + (pz - az) * dz) / l2;
-  t = clamp(t, 0, 1);
-  const qx = ax + dx * t;
-  const qz = az + dz * t;
-  return Math.hypot(px - qx, pz - qz);
-}
-
 export function nearestRoadDistance(x: number, z: number): number {
-  let best = Infinity;
-  for (const ax of AVENUE_X) {
-    best = Math.min(best, distToSegment(x, z, ax, ROAD_Z0, ax, ROAD_Z1));
-  }
-  for (const sz of STREET_Z) {
-    best = Math.min(best, distToSegment(x, z, ROAD_X0, sz, ROAD_X1, sz));
-  }
-  best = Math.min(best, distToSegment(x, z, ROAD_X0, COASTAL_Z, ROAD_X1, COASTAL_Z));
-  return best;
+  if (isOnPitLane(x, z) || isPitOpening(x, z)) return 0;
+  return nearestOnCircuit(x, z).distance;
 }
 
 export function isOnRoad(x: number, z: number, margin = 0): boolean {
-  return nearestRoadDistance(x, z) <= ROAD_HALF + margin;
+  return isOnTrack(x, z, margin) || isOnPitLane(x, z) || isPitOpening(x, z);
 }
 
 export function isOnPier(x: number, z: number): boolean {
@@ -90,20 +79,24 @@ export function isOnPier(x: number, z: number): boolean {
 }
 
 export function isOnSidewalk(x: number, z: number): boolean {
-  if (isOnRoad(x, z) || isOnPier(x, z)) return false;
-  if (nearestRoadDistance(x, z) <= ROAD_HALF + 4.8) return true;
-  const xMin = ROAD_X0 - 12;
-  const xMax = ROAD_X1 + 12;
-  if (z > COASTAL_Z + ROAD_HALF && z < OCEAN_Z - 1 && x > xMin && x < xMax) return true;
+  if (isOnRoad(x, z) || isOnPitLane(x, z)) return false;
+  const p = polar(x, z);
+  const inner = p.trackR - CIRCUIT.halfWidth;
+  const outer = p.trackR + CIRCUIT.halfWidth;
+  if (p.radius >= inner - 5.2 && p.radius < inner) return true;
+  if (p.radius > outer && p.radius <= outer + 5.4) return true;
   return false;
 }
 
 /** Extra longitudinal drag. 1 = asphalt, higher bleeds speed. */
 export function surfaceDrag(x: number, z: number): number {
-  if (isOnRoad(x, z) || isOnPier(x, z)) return 1;
-  if (z > OCEAN_Z + 1) return 8;
-  if (isOnSidewalk(x, z)) return 2.35;
-  return 3.3;
+  if (isOnRoad(x, z) || isOnPitLane(x, z)) return 1;
+  if (isOnRunoff(x, z)) return 1.55;
+  if (isOnSidewalk(x, z)) return 2.1;
+  if (isInInfield(x, z)) return 1.35;
+  const p = polar(x, z);
+  if (p.radius > p.trackR + CIRCUIT.halfWidth + CIRCUIT.runoff + 8) return 4.2;
+  return 2.6;
 }
 
 export interface RoadSnap {
@@ -114,17 +107,8 @@ export interface RoadSnap {
 }
 
 export function snapToRoad(x: number, z: number): RoadSnap {
-  let best: RoadSnap = { x, z, axis: 'avenue', distance: Infinity };
-  for (const ax of AVENUE_X) {
-    const d = Math.abs(x - ax);
-    if (d < best.distance) best = { x: ax, z, axis: 'avenue', distance: d };
-  }
-  const streets = [...STREET_Z, COASTAL_Z];
-  for (const sz of streets) {
-    const d = Math.abs(z - sz);
-    if (d < best.distance) best = { x, z: sz, axis: 'street', distance: d };
-  }
-  return best;
+  const snap = snapToCircuit(x, z);
+  return { x: snap.x, z: snap.z, axis: Math.abs(snap.heading) > Math.PI / 4 && Math.abs(snap.heading) < (3 * Math.PI) / 4 ? 'street' : 'avenue', distance: nearestRoadDistance(x, z) };
 }
 
 export function buildingAabb(b: Building): Aabb {
@@ -136,124 +120,69 @@ export function buildingAabb(b: Building): Aabb {
   };
 }
 
-interface Block {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  beach: boolean;
-}
-
-function blocks(): Block[] {
-  const inset = ROAD_HALF + 3.4;
-  const out: Block[] = [];
-  for (let i = 0; i < AVENUE_X.length - 1; i++) {
-    for (let j = 0; j < STREET_Z.length - 1; j++) {
-      out.push({
-        x0: AVENUE_X[i] + inset,
-        x1: AVENUE_X[i + 1] - inset,
-        z0: STREET_Z[j] + inset,
-        z1: STREET_Z[j + 1] - inset,
-        beach: false,
-      });
-    }
-    const last = STREET_Z[STREET_Z.length - 1];
-    out.push({
-      x0: AVENUE_X[i] + inset,
-      x1: AVENUE_X[i + 1] - inset,
-      z0: last + inset,
-      z1: COASTAL_Z - inset,
-      beach: true,
-    });
-  }
-  return out;
-}
-
 interface Landmark {
   name: string;
   x: number;
   z: number;
   h: number;
   style: BuildingStyle;
+  w: number;
+  d: number;
+  spire?: boolean;
 }
 
 const LANDMARKS: Landmark[] = [
-  { name: 'SOLARIS BAY', x: 0, z: 92, h: 114, style: 'tower' },
-  { name: 'LUMEN FM', x: -64, z: 92, h: 62, style: 'deco' },
-  { name: 'VESPER', x: -128, z: -32, h: 102, style: 'tower' },
-  { name: 'APEX', x: 128, z: -32, h: 68, style: 'tower' },
-  { name: 'PALM PLAZA', x: 64, z: 92, h: 96, style: 'tower' },
+  { name: 'SOLARIS BAY', x: 0, z: 28, h: 114, style: 'tower', w: 18, d: 18 },
+  { name: 'PALM PLAZA', x: 26, z: -8, h: 96, style: 'tower', w: 14, d: 14, spire: true },
+  { name: 'VESPER', x: -28, z: -10, h: 102, style: 'tower', w: 16, d: 16 },
+  { name: 'LUMEN FM', x: 0, z: 148, h: 62, style: 'deco', w: 22, d: 16 },
+  { name: 'APEX', x: 0, z: -148, h: 68, style: 'tower', w: 20, d: 16 },
 ];
-
-function styleFor(beach: boolean, n: number): BuildingStyle {
-  if (beach) return n % 2 === 0 ? 'plaza' : 'deco';
-  return n % 3 === 0 ? 'tower' : 'deco';
-}
 
 export function generateBuildings(): Building[] {
   const list: Building[] = [];
+  for (const landmark of LANDMARKS) {
+    list.push({
+      id: `lm-${landmark.name}`,
+      x: landmark.x,
+      z: landmark.z,
+      w: landmark.w,
+      d: landmark.d,
+      h: landmark.h,
+      style: landmark.style,
+      billboard: landmark.name,
+      facing: 0,
+      spire: landmark.spire,
+    });
+  }
   let n = 0;
-  for (const block of blocks()) {
-    const cx = (block.x0 + block.x1) / 2;
-    const cz = (block.z0 + block.z1) / 2;
-    const bw = block.x1 - block.x0;
-    const bd = block.z1 - block.z0;
-    const landmark = LANDMARKS.find((l) => Math.abs(l.x - cx) < 8 && Math.abs(l.z - cz) < 10);
-    if (landmark) {
-      const spire = landmark.name === 'PALM PLAZA';
-      list.push({
-        id: `lm-${landmark.name}`,
-        x: cx,
-        z: cz,
-        w: spire ? Math.min(16, bw * 0.42) : Math.min(bw * 0.78, 34),
-        d: spire ? Math.min(16, bd * 0.42) : Math.min(bd * 0.72, 30),
-        h: landmark.h,
-        style: landmark.style,
-        billboard: landmark.name,
-        facing: 0,
-        spire,
-      });
-      n++;
-      continue;
-    }
-    const split = !block.beach && bw > 36 && n % 2 === 0;
-    if (split) {
-      const gap = 3.2;
-      const w = (bw - gap) / 2;
-      for (let s = 0; s < 2; s++) {
-        const x = block.x0 + w / 2 + s * (w + gap);
-        const tall = (n + s) % 5 === 0;
-        list.push({
-          id: `b-${n}-${s}`,
-          x,
-          z: cz,
-          w: w * 0.92,
-          d: bd * (0.62 + ((n + s) % 3) * 0.08),
-          h: tall ? 36 + ((n * 7) % 14) : 16 + ((n * 13 + s * 5) % 18),
-          style: styleFor(false, n + s),
-          facing: 0,
-        });
-      }
-    } else {
-      const tall = block.beach ? n % 4 === 0 : n % 5 === 0;
-      list.push({
-        id: `b-${n}`,
-        x: cx,
-        z: cz,
-        w: bw * (block.beach ? 0.7 : 0.62),
-        d: bd * (block.beach ? 0.66 : 0.58),
-        h: tall ? 40 + (n % 5) * 5 : 18 + (n % 7) * 3,
-        style: styleFor(block.beach, n),
-        facing: 0,
-      });
-    }
+  for (let i = 0; i < 28; i++) {
+    const t = i / 28;
+    const pose = sampleCircuit(t);
+    const outward = polar(pose.x, pose.z);
+    const dist = outward.trackR + CIRCUIT.halfWidth + 28 + (i % 3) * 8;
+    const x = Math.cos(outward.angle) * dist;
+    const z = Math.sin(outward.angle) * dist;
+    if (Math.abs(x) < 18 && z > 130) continue;
+    if (Math.abs(x) < 18 && z < -130) continue;
+    const tall = i % 4 === 0;
+    list.push({
+      id: `sky-${n}`,
+      x,
+      z,
+      w: 14 + (i % 5) * 2,
+      d: 12 + (i % 4) * 2,
+      h: tall ? 48 + (i % 6) * 8 : 22 + (i % 7) * 4,
+      style: i % 3 === 0 ? 'tower' : i % 3 === 1 ? 'deco' : 'plaza',
+      facing: outward.angle,
+    });
     n++;
   }
   return list;
 }
 
 export function buildingAabbs(buildings: Building[] = generateBuildings()): Aabb[] {
-  return buildings.map(buildingAabb);
+  return buildings.filter((b) => isInInfield(b.x, b.z)).map(buildingAabb);
 }
 
 export interface Waypoint {
@@ -262,72 +191,51 @@ export interface Waypoint {
 }
 
 export function buildTrafficRoutes(): Waypoint[][] {
-  const zs = [...STREET_Z, COASTAL_Z];
-  const xs = AVENUE_X;
-  const routes: Waypoint[][] = [];
-  for (let zi = 0; zi < zs.length; zi++) {
-    const z = zs[zi];
-    const z2 = zs[(zi + 1) % zs.length];
-    const loop: Waypoint[] = [];
-    for (const x of xs) loop.push({ x, z });
-    for (let i = xs.length - 1; i >= 0; i--) loop.push({ x: xs[i], z: z2 });
-    routes.push(loop);
-  }
-  for (let xi = 0; xi < xs.length; xi++) {
-    const x = xs[xi];
-    const x2 = xs[(xi + 1) % xs.length];
-    const loop: Waypoint[] = [];
-    for (const z of zs) loop.push({ x, z });
-    for (let i = zs.length - 1; i >= 0; i--) loop.push({ x: x2, z: zs[i] });
-    routes.push(loop);
-  }
-  return routes;
+  return [circuitWaypoints(40, -4.2), circuitWaypoints(40, 4.2), circuitWaypoints(32, 0)];
 }
 
 export function buildPedPaths(): Waypoint[][] {
-  const side = ROAD_HALF + 3.1;
-  const paths: Waypoint[][] = [];
-  const coastal: Waypoint[] = [];
-  for (let x = ROAD_X0; x <= ROAD_X1; x += 32) coastal.push({ x, z: COASTAL_Z - side });
-  paths.push(coastal);
-  const board: Waypoint[] = [];
-  for (let x = ROAD_X0; x <= ROAD_X1; x += 32) {
-    if (Math.abs(x) < PIER.halfW + 2) continue;
-    board.push({ x, z: BOARDWALK_Z });
+  const inner: Waypoint[] = [];
+  const outer: Waypoint[] = [];
+  for (let i = 0; i < 24; i++) {
+    const a = sampleCircuit(i / 24);
+    const p = polar(a.x, a.z);
+    const innerR = p.trackR - CIRCUIT.halfWidth - 3.2;
+    const outerR = p.trackR + CIRCUIT.halfWidth + 3.4;
+    inner.push({ x: Math.cos(p.angle) * innerR, z: Math.sin(p.angle) * innerR });
+    outer.push({ x: Math.cos(p.angle) * outerR, z: Math.sin(p.angle) * outerR });
   }
-  paths.push(board);
-  for (const ax of [AVENUE_X[1], AVENUE_X[3], AVENUE_X[4]]) {
-    const col: Waypoint[] = [];
-    for (const z of [...STREET_Z, COASTAL_Z]) col.push({ x: ax + side, z });
-    paths.push(col);
-  }
-  return paths;
+  return [inner, outer];
 }
 
 export function lampPosts(): Vec2[] {
   const posts: Vec2[] = [];
-  const side = ROAD_HALF + 1.6;
-  const zs = [...STREET_Z, COASTAL_Z];
-  for (const z of zs) {
-    for (let x = ROAD_X0; x <= ROAD_X1; x += 48) {
-      posts.push({ x, z: z + side });
-      if (z !== COASTAL_Z) posts.push({ x: x + 24, z: z - side });
-    }
-  }
-  for (const x of AVENUE_X) {
-    for (let z = ROAD_Z0; z <= COASTAL_Z - 20; z += 52) {
-      posts.push({ x: x + side, z });
-    }
+  for (let i = 0; i < 32; i++) {
+    const pose = sampleCircuit(i / 32);
+    const p = polar(pose.x, pose.z);
+    const outerR = p.trackR + CIRCUIT.halfWidth + 2.4;
+    posts.push({ x: Math.cos(p.angle) * outerR, z: Math.sin(p.angle) * outerR });
   }
   return posts;
 }
 
 export function palmSpots(): Vec2[] {
   const spots: Vec2[] = [];
-  for (let x = ROAD_X0 - 8; x <= ROAD_X1 + 8; x += 18) {
-    if (Math.abs(x - PIER.x) < PIER.halfW + 6) continue;
-    spots.push({ x, z: BOARDWALK_Z + 1.5 });
-    if (x % 36 < 18) spots.push({ x: x + 6, z: COASTAL_Z + ROAD_HALF + 2.4 });
+  for (let i = 0; i < 36; i++) {
+    const pose = sampleCircuit(i / 36);
+    const p = polar(pose.x, pose.z);
+    const r = p.trackR + CIRCUIT.halfWidth + CIRCUIT.runoff + 6 + (i % 2) * 3;
+    spots.push({ x: Math.cos(p.angle) * r, z: Math.sin(p.angle) * r });
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    spots.push({ x: Math.cos(a) * 42, z: Math.sin(a) * 28 });
   }
   return spots;
 }
+
+export function infieldPad(x: number, z: number): boolean {
+  return isInInfield(x, z);
+}
+
+void clamp;

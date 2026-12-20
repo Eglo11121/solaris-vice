@@ -2,16 +2,18 @@ import { QUALITY_PRESETS, GraphicsQuality } from '../sim/quality';
 import { InspectorSnapshot } from '../sim/director';
 import { Contract } from '../sim/missions';
 import { VEHICLES } from '../sim/garage';
-import { AVENUE_X, COASTAL_Z, PIER, STREET_Z } from '../sim/world';
-import { metroStations, sampleTrack, trackLength } from '../sim/metro';
+import { CIRCUIT, formatLap, sampleCircuit } from '../sim/circuit';
+import { metroStations } from '../sim/metro';
 import { elevatorPads } from '../sim/traversal';
 import { escapeHtml } from '../sim/chat';
 import type { ChatLine } from './net';
+import type { Challenge } from '../sim/challenges';
+import type { Coin } from '../sim/challenges';
 
 export interface MapBlip {
   x: number;
   z: number;
-  kind: 'police' | 'heli' | 'train' | 'station' | 'elevator' | 'goal' | 'peer';
+  kind: 'police' | 'heli' | 'train' | 'station' | 'elevator' | 'goal' | 'peer' | 'coin';
 }
 
 export interface HudView {
@@ -21,6 +23,8 @@ export interface HudView {
   stars: number;
   partial: number;
   cash: number;
+  xp: number;
+  rank: string;
   rep: number;
   combo: number;
   score: number;
@@ -39,12 +43,20 @@ export interface HudView {
   showInspector: boolean;
   showContracts: boolean;
   showGarage: boolean;
+  showMissions: boolean;
   offer: Contract | null;
   active: Contract | null;
+  challenge: Challenge | null;
+  lap: number;
+  lapTime: string;
+  bestLap: string;
+  onlineLabel: string;
+  onlineNames: string[];
   px: number;
   pz: number;
   heading: number;
   blips: MapBlip[];
+  coins: Coin[];
   flying: boolean;
   wrecked: boolean;
   boundWarn: boolean;
@@ -82,21 +94,24 @@ export class Hud {
       chatSend: (text: string) => void;
       chatFocus: (on: boolean) => void;
       hold: (code: string, on: boolean) => void;
+      missions: () => void;
+      pickMission: (kind: string) => void;
+      nextMission: () => void;
     },
   ) {
     this.root = root;
     root.innerHTML = `
       <div id="vignette"></div>
       <section id="title">
-        <p class="kicker">Solaris Bay</p>
+        <p class="kicker">Solaris Bay Grand Prix</p>
         <h1>SOLARIS<br/>VICE</h1>
-        <p class="tag">Neon-coastal open world</p>
+        <p class="tag">Coastal oval circuit · infield stunts · live bay</p>
         <div class="title-actions">
           <button id="play" type="button">PLAY SOLARIS VICE</button>
           <button id="multi" type="button">MULTIPLAYER</button>
         </div>
         <div class="quality-row" id="title-quality"></div>
-        <p class="legend">WASD drive · Space brake / jump / climb · Shift nitro · F exit · E metro · V garage · C paint · T time · M mute</p>
+        <p class="legend">WASD drive · Space brake · Shift nitro · F exit · V garage · T day/night · M audio</p>
       </section>
       <section id="play-hud">
         <div class="glass mission" id="mission"></div>
@@ -106,21 +121,34 @@ export class Hud {
           <div id="stars"></div>
           <div id="money"></div>
           <div id="scoreline"></div>
+          <div id="rankline"></div>
         </div>
+        <div class="glass lap-card">
+          <b id="lap-count">LAP 0</b>
+          <span id="lap-time">0:00.000</span>
+          <small id="best-lap">BEST --:--.---</small>
+        </div>
+        <div class="online-pill" id="online-pill">Offline</div>
         <div class="glass vehicle-tag" id="vehicle-tag"></div>
         <div class="glass health-wrap"><span>HULL</span><i id="health"><b></b></i></div>
-        <canvas id="minimap" width="160" height="160"></canvas>
+        <canvas id="minimap" width="180" height="180"></canvas>
         <div class="glass gauge">
           <div class="speed" id="speed">0</div>
           <div class="unit">KM/H</div>
           <div class="nitro"><span id="nitro"></span></div>
         </div>
+        <div class="glass mission-card" id="mission-card">
+          <p class="kicker" id="mission-kicker">MISSION</p>
+          <b id="mission-title">Pick a challenge</b>
+          <small id="mission-progress">Tap MISSIONS</small>
+        </div>
         <button class="glass radio" id="radio" type="button"></button>
-        <button class="glass hud-btn" id="mute-btn" type="button">MUTE</button>
-        <button class="glass hud-btn" id="time-btn" type="button">TIME</button>
+        <button class="glass hud-btn audio-btn" id="mute-btn" type="button">AUDIO ON</button>
+        <button class="glass hud-btn" id="time-btn" type="button">DAY/NIGHT</button>
         <button class="glass hud-btn" id="garage-btn" type="button">CARS</button>
         <button class="glass hud-btn" id="repair-btn" type="button">REPAIR</button>
-        <div class="glass legend mini" id="mini-legend">V garage · C paint · E board · F exit · T time</div>
+        <button class="glass hud-btn" id="mission-btn" type="button">MISSIONS</button>
+        <div class="glass legend mini" id="mini-legend">V garage · C paint · E board · F exit · T time · M audio</div>
         <div id="touch-pad" aria-hidden="false">
           <div class="touch-cluster left">
             <button type="button" data-hold="ArrowLeft" class="touch-btn steer">LEFT</button>
@@ -139,6 +167,7 @@ export class Hud {
         <div id="chat-dock">
           <button id="chat-toggle" class="glass" type="button">CHAT <i id="chat-badge">0</i></button>
           <div id="chat-panel" class="glass">
+            <div id="online-names"></div>
             <div id="chat-log"></div>
             <form id="chat-form">
               <input id="chat-input" maxlength="160" autocomplete="off" placeholder="Message the bay" />
@@ -146,7 +175,7 @@ export class Hud {
             </form>
           </div>
         </div>
-        <div id="bound-warn">DOME BARRIER</div>
+        <div id="bound-warn">TRACK BARRIER</div>
       </section>
       <section id="pause" class="glass">
         <h2>Paused</h2>
@@ -161,6 +190,12 @@ export class Hud {
           <button id="accept" type="button">ACCEPT</button>
           <button id="close-contracts" type="button">CLOSE</button>
         </div>
+      </section>
+      <section id="missions" class="glass">
+        <h2>Circuit Missions</h2>
+        <div id="mission-list"></div>
+        <button id="next-mission" type="button">NEXT MISSION</button>
+        <button id="close-missions" type="button">CLOSE</button>
       </section>
       <section id="garage" class="glass">
         <h2>Free Garage</h2>
@@ -197,6 +232,24 @@ export class Hud {
     root.querySelector('#repair-btn')?.addEventListener('click', () => actions.repair());
     root.querySelector('#restart-car')?.addEventListener('click', () => actions.restart());
     root.querySelector('#chat-toggle')?.addEventListener('click', () => actions.chatToggle());
+    root.querySelector('#mission-btn')?.addEventListener('click', () => actions.missions());
+    root.querySelector('#mission-card')?.addEventListener('click', () => actions.missions());
+    root.querySelector('#close-missions')?.addEventListener('click', () => actions.missions());
+    root.querySelector('#next-mission')?.addEventListener('click', () => actions.nextMission());
+    const list = root.querySelector('#mission-list')!;
+    for (const item of [
+      ['checkpoint', 'Checkpoint Time Trial'],
+      ['escape', 'Police Escape'],
+      ['stunt', 'Stunt & Drift Master'],
+      ['vip', 'VIP Turbo Drop'],
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.mission = item[0];
+      button.textContent = item[1];
+      button.addEventListener('click', () => actions.pickMission(item[0]));
+      list.appendChild(button);
+    }
     const form = root.querySelector<HTMLFormElement>('#chat-form')!;
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -209,14 +262,14 @@ export class Hud {
     this.mountQuality(root.querySelector('#pause-quality')!, actions.quality);
     const stars = root.querySelector('#stars');
     if (stars) stars.innerHTML = Array.from({ length: 5 }, () => '<i></i>').join('');
-    const list = root.querySelector('#garage-list')!;
+    const garage = root.querySelector('#garage-list')!;
     VEHICLES.forEach((vehicle, index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.vehicle = String(index);
       button.innerHTML = `<b>${vehicle.name}</b><small>FREE · ${vehicle.blurb}</small>`;
       button.addEventListener('click', () => actions.pickVehicle(index));
-      list.appendChild(button);
+      garage.appendChild(button);
     });
     this.bindTouch(root);
   }
@@ -277,14 +330,27 @@ export class Hud {
     setText('#mission', view.mission);
     setText('#prompt', view.prompt);
     setText('#banner', view.banner);
-    setText('#money', `$${view.cash.toLocaleString('en-US')}   REP ${view.rep}   COMBO x${(1 + view.combo * 0.15).toFixed(1)}`);
+    setText('#money', `$${view.cash.toLocaleString('en-US')}   XP ${view.xp}`);
     setText('#scoreline', `SCORE ${Math.floor(view.score)}   BEST ${Math.floor(view.best)}`);
+    setText('#rankline', view.rank);
     setText('#speed', String(Math.round(Math.abs(view.speed) * 3.6)));
     setText('#vehicle-tag', `${view.vehicle}  ·  ${view.paint}`);
     setText('#radio', `${view.muted ? 'MUTED' : 'LUMEN FM'}  ·  ${view.radio}`);
-    setText('#time-btn', 'TIME');
-    const timeBtn = this.root.querySelector<HTMLElement>('#time-btn');
-    if (timeBtn) timeBtn.title = view.timeLabel;
+    setText('#mute-btn', view.muted ? 'AUDIO OFF' : 'AUDIO ON');
+    setText('#lap-count', `LAP ${view.lap}`);
+    setText('#lap-time', view.lapTime);
+    setText('#best-lap', `BEST ${view.bestLap}`);
+    setText('#online-pill', view.onlineLabel);
+    const challenge = view.challenge;
+    if (challenge && challenge.status === 'active') {
+      setText('#mission-kicker', challenge.kind.toUpperCase());
+      setText('#mission-title', challenge.title);
+      setText('#mission-progress', `${Math.floor(challenge.progress)}/${challenge.goal} · ${Math.max(0, Math.ceil(challenge.timeLimit - challenge.elapsed))}s`);
+    } else {
+      setText('#mission-kicker', 'MISSION');
+      setText('#mission-title', 'Pick a challenge');
+      setText('#mission-progress', 'Tap MISSIONS');
+    }
     const nitro = this.root.querySelector<HTMLElement>('#nitro');
     if (nitro) nitro.style.width = `${Math.round(view.nitro * 100)}%`;
     const health = this.root.querySelector<HTMLElement>('#health b');
@@ -311,15 +377,18 @@ export class Hud {
       if (view.showInspector && view.inspector) inspector.innerHTML = renderInspector(view.inspector);
     }
     this.root.querySelector('#contracts')?.classList.toggle('open', view.showContracts);
+    this.root.querySelector('#missions')?.classList.toggle('open', view.showMissions && view.mode === 'play');
     this.root.querySelector('#garage')?.classList.toggle('open', view.showGarage && view.mode === 'play');
     this.root.querySelector('#wreck')?.classList.toggle('open', view.wrecked);
     this.root.querySelector('#chat-panel')?.classList.toggle('open', view.chatOpen);
-    this.root.querySelector('#chat-dock')?.classList.toggle('mp', view.multiplayer);
+    this.root.querySelector('#chat-dock')?.classList.add('mp');
     const badge = this.root.querySelector('#chat-badge');
     if (badge) {
       badge.textContent = String(view.chatUnread);
       (badge as HTMLElement).style.display = view.chatUnread ? 'inline-flex' : 'none';
     }
+    const names = this.root.querySelector('#online-names');
+    if (names) names.innerHTML = view.onlineNames.length ? `<p class="sys">${view.onlineNames.map((n) => escapeHtml(n)).join(' · ')}</p>` : '<p class="sys">No other drivers connected</p>';
     this.root.querySelector('#bound-warn')?.classList.toggle('show', view.boundWarn);
     const body = this.root.querySelector('#contract-body');
     if (body && view.showContracts) body.innerHTML = renderContract(view.active, view.offer);
@@ -344,13 +413,13 @@ export class Hud {
     const ctx = this.mapCtx;
     const w = this.map.width;
     const c = w / 2;
-    const scale = (c - 12) / 95;
+    const scale = (c - 16) / 190;
     ctx.clearRect(0, 0, w, w);
     ctx.save();
     ctx.beginPath();
     ctx.arc(c, c, c - 2, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = 'rgba(6,8,16,0.92)';
+    ctx.fillStyle = 'rgba(8,18,28,0.94)';
     ctx.fillRect(0, 0, w, w);
     const project = (x: number, z: number) => {
       const dx = x - view.px;
@@ -361,53 +430,41 @@ export class Hud {
       const lz = dx * sin + dz * cos;
       return [c + lx * scale, c - lz * scale];
     };
-    ctx.strokeStyle = 'rgba(170,186,204,0.7)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(70, 160, 190, 0.55)';
+    ctx.lineWidth = 10;
     ctx.beginPath();
-    for (const x of AVENUE_X) {
-      const a = project(x, STREET_Z[0]);
-      const b = project(x, COASTAL_Z);
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-    }
-    for (const z of [...STREET_Z, COASTAL_Z]) {
-      const a = project(AVENUE_X[0], z);
-      const b = project(AVENUE_X[AVENUE_X.length - 1], z);
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-    }
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(80,210,255,0.85)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    const length = trackLength();
-    for (let d = 0; d <= length; d += 24) {
-      const p = sampleTrack(d);
+    for (let i = 0; i <= 64; i++) {
+      const p = sampleCircuit(i / 64);
       const pt = project(p.x, p.z);
-      if (d === 0) ctx.moveTo(pt[0], pt[1]);
+      if (i === 0) ctx.moveTo(pt[0], pt[1]);
       else ctx.lineTo(pt[0], pt[1]);
     }
+    ctx.closePath();
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,190,90,0.8)';
-    const pierA = project(PIER.x, PIER.z0);
-    const pierB = project(PIER.x, PIER.z1);
-    ctx.beginPath();
-    ctx.moveTo(pierA[0], pierA[1]);
-    ctx.lineTo(pierB[0], pierB[1]);
+    ctx.strokeStyle = '#f4f1ea';
+    ctx.lineWidth = 2;
     ctx.stroke();
+    const start = sampleCircuit(CIRCUIT.startT);
+    const s = project(start.x, start.z);
+    ctx.fillStyle = '#ffe27a';
+    ctx.fillRect(s[0] - 3, s[1] - 3, 6, 6);
+    for (const coin of view.coins) {
+      if (coin.taken) continue;
+      const pt = project(coin.x, coin.z);
+      ctx.fillStyle = coin.kind === 'nitro' ? '#39fff2' : '#ffd24a';
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const stop of metroStations()) {
       const pt = project(stop.groundX, stop.groundZ);
       ctx.fillStyle = '#39fff2';
-      ctx.fillRect(pt[0] - 3, pt[1] - 3, 6, 6);
+      ctx.fillRect(pt[0] - 2, pt[1] - 2, 4, 4);
     }
     for (const pad of elevatorPads()) {
       const pt = project(pad.entranceX, pad.entranceZ);
       ctx.fillStyle = '#ffc857';
-      ctx.beginPath();
-      ctx.moveTo(pt[0], pt[1] - 5);
-      ctx.lineTo(pt[0] + 4, pt[1] + 4);
-      ctx.lineTo(pt[0] - 4, pt[1] + 4);
-      ctx.fill();
+      ctx.fillRect(pt[0] - 2, pt[1] - 2, 4, 4);
     }
     for (const blip of view.blips) {
       const pt = project(blip.x, blip.z);
@@ -438,17 +495,11 @@ function renderInspector(snap: InspectorSnapshot): string {
       return `<div class="util"><span>${u.action}</span><b>${u.score.toFixed(2)}</b><div class="bar"><i style="width:${Math.round(u.score * 100)}%"></i></div><small>${notes}</small></div>`;
     })
     .join('');
-  const units = snap.units
-    .filter((u) => u.active)
-    .map((u) => `${u.id} ${u.role}`)
-    .join(' · ');
   return `
     <h2>SBA Tactical Director</h2>
     <p>Heat ${snap.stars}/5 · ${snap.goal}</p>
     <p class="plan">${snap.plan.join(' → ')}</p>
-    <p>Primary ${snap.primary}${snap.helicopter ? ' · helicopter up' : ''}${snap.roadblock ? ' · roadblock live' : ''}</p>
     ${bars}
-    <p class="units">${units}</p>
   `;
 }
 
@@ -458,3 +509,5 @@ function renderContract(active: Contract | null, offer: Contract | null): string
   const wp = c.waypoints.length ? `${c.nextWaypoint}/${c.waypoints.length} marks` : '';
   return `<h3>${c.title}</h3><p>${c.description}</p><p>${Math.floor(c.progress)} / ${c.goal} · ${Math.max(0, Math.ceil(c.timeLimit - c.elapsed))}s ${wp}</p><p>$${c.cash} · ${c.rep} REP</p>`;
 }
+
+void formatLap;

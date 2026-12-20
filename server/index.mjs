@@ -44,6 +44,16 @@ function sanitizeChat(raw) {
 
 const players = new Map();
 const rates = new Map();
+let totalJoined = 0;
+
+function presencePayload() {
+  const names = [...players.values()].map((p) => p.name);
+  return { t: 'presence', onlineCount: players.size, totalJoined, names };
+}
+
+function broadcastPresence() {
+  broadcast(presencePayload(), null);
+}
 
 function allow(id) {
   const now = Date.now();
@@ -136,9 +146,22 @@ wss.on('connection', (ws) => {
     }
     if (msg.t === 'hello') {
       player.name = sanitizeName(msg.name);
-      ws.send(JSON.stringify({ t: 'welcome', id, players: snapshot().filter((p) => p.id !== id) }));
+      if (!player.counted) {
+        player.counted = true;
+        totalJoined += 1;
+      }
+      const names = [...players.values()].map((p) => p.name);
+      ws.send(JSON.stringify({
+        t: 'welcome',
+        id,
+        players: snapshot().filter((p) => p.id !== id),
+        onlineCount: players.size,
+        totalJoined,
+        names,
+      }));
       broadcast({ t: 'join', id, name: player.name }, ws);
       broadcast({ t: 'chatmsg', id: 'sys', name: 'Bay', text: `${player.name} joined Solaris Bay`, ts: Date.now() }, null);
+      broadcastPresence();
     } else if (msg.t === 'state') {
       player.x = Number(msg.x) || 0;
       player.y = Number(msg.y) || 0;
@@ -160,12 +183,13 @@ wss.on('connection', (ws) => {
     rates.delete(id);
     broadcast({ t: 'leave', id, name: player.name }, null);
     broadcast({ t: 'chatmsg', id: 'sys', name: 'Bay', text: `${player.name} left the bay`, ts: Date.now() }, null);
+    broadcastPresence();
   });
 });
 
 setInterval(() => {
   if (!players.size) return;
-  const payload = JSON.stringify({ t: 'snap', players: snapshot() });
+  const payload = JSON.stringify({ t: 'snap', players: snapshot(), onlineCount: players.size, totalJoined, names: [...players.values()].map((p) => p.name) });
   for (const p of players.values()) {
     if (p.ws.readyState === 1) p.ws.send(payload);
   }

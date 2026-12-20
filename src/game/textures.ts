@@ -27,25 +27,102 @@ function hash(x: number, y: number): number {
 }
 
 export function asphaltTexture(): Texture {
-  const { canvas: el, ctx } = canvas(512, 512);
-  ctx.fillStyle = '#1c2026';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 2800; i++) {
-    const x = (hash(i, 1) * 512) | 0;
-    const y = (hash(i, 2) * 512) | 0;
-    const shade = 22 + ((hash(i, 3) * 36) | 0);
-    ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
+  const { canvas: el, ctx } = canvas(1024, 1024);
+  ctx.fillStyle = '#1a1d22';
+  ctx.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 9000; i++) {
+    const x = (hash(i, 1) * 1024) | 0;
+    const y = (hash(i, 2) * 1024) | 0;
+    const shade = 18 + ((hash(i, 3) * 28) | 0);
+    ctx.fillStyle = `rgb(${shade},${shade + 1},${shade + 3})`;
     ctx.fillRect(x, y, 2, 2);
   }
-  ctx.fillStyle = '#f2f5f8';
-  ctx.fillRect(16, 0, 10, 512);
-  ctx.fillRect(486, 0, 10, 512);
-  ctx.fillStyle = '#ffe27a';
-  for (let y = 20; y < 512; y += 64) ctx.fillRect(244, y, 24, 36);
-  ctx.fillStyle = 'rgba(255,255,255,0.04)';
-  ctx.fillRect(70, 0, 150, 512);
-  ctx.fillRect(292, 0, 150, 512);
+  ctx.strokeStyle = 'rgba(8,8,10,0.28)';
+  ctx.lineWidth = 18;
+  ctx.beginPath();
+  ctx.moveTo(280, 0);
+  ctx.bezierCurveTo(300, 260, 250, 620, 310, 1024);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(740, 0);
+  ctx.bezierCurveTo(710, 300, 770, 640, 720, 1024);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.035)';
+  ctx.fillRect(180, 0, 220, 1024);
+  ctx.fillRect(620, 0, 220, 1024);
   return tex(el, true);
+}
+
+export function racingLineTexture(): Texture {
+  const { canvas: el, ctx } = canvas(256, 1024);
+  ctx.clearRect(0, 0, 256, 1024);
+  ctx.fillStyle = 'rgba(245,248,252,0.92)';
+  ctx.fillRect(18, 0, 14, 1024);
+  ctx.fillRect(224, 0, 14, 1024);
+  ctx.fillStyle = '#f4d15a';
+  for (let y = 24; y < 1024; y += 96) ctx.fillRect(116, y, 24, 52);
+  return tex(el, true);
+}
+
+export function curbTexture(): Texture {
+  const { canvas: el, ctx } = canvas(256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    ctx.fillStyle = (y / 32) % 2 === 0 ? '#d7263d' : '#f4f1ea';
+    ctx.fillRect(0, y, 256, 32);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  ctx.fillRect(0, 0, 256, 8);
+  return tex(el, true);
+}
+
+export function grassTexture(): Texture {
+  const { canvas: el, ctx } = canvas(512, 512);
+  ctx.fillStyle = '#3d6b3a';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 2400; i++) {
+    const g = 70 + ((hash(i, 8) * 70) | 0);
+    ctx.fillStyle = `rgb(${28 + (i % 18)},${g},${32})`;
+    ctx.fillRect(hash(i, 9) * 512, hash(i, 10) * 512, 2, 3);
+  }
+  return tex(el, true);
+}
+
+export function gravelTexture(): Texture {
+  const { canvas: el, ctx } = canvas(512, 512);
+  ctx.fillStyle = '#8a8174';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 1800; i++) {
+    const s = 90 + ((hash(i, 11) * 70) | 0);
+    ctx.fillStyle = `rgb(${s},${s - 8},${s - 18})`;
+    ctx.fillRect(hash(i, 12) * 512, hash(i, 13) * 512, 3, 2);
+  }
+  return tex(el, true);
+}
+
+export function grandstandTexture(): Texture {
+  const { canvas: el, ctx } = canvas(512, 256);
+  ctx.fillStyle = '#8d8680';
+  ctx.fillRect(0, 0, 512, 256);
+  const seats = ['#d7263d', '#f0c14a', '#2f6fed', '#f4f1ea', '#1f8a45'];
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 32; col++) {
+      ctx.fillStyle = seats[(row * 3 + col) % seats.length];
+      ctx.fillRect(8 + col * 16, 12 + row * 28, 12, 18);
+    }
+  }
+  return tex(el, true);
+}
+
+export function checkeredTexture(): Texture {
+  const { canvas: el, ctx } = canvas(256, 64);
+  const s = 16;
+  for (let y = 0; y < 64; y += s) {
+    for (let x = 0; x < 256; x += s) {
+      ctx.fillStyle = ((x + y) / s) % 2 === 0 ? '#111' : '#f4f1ea';
+      ctx.fillRect(x, y, s, s);
+    }
+  }
+  return tex(el, false);
 }
 
 export function crosswalkTexture(): Texture {
