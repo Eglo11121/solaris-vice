@@ -43,11 +43,15 @@ export function createTraffic(count: number, routes: Waypoint[][]): TrafficCar[]
     const waypoint = (i * 2) % loop.length;
     const wp = loop[waypoint];
     const lane = i % 2 === 0 ? 2.15 : -2.15;
+    const next = loop[(waypoint + 1) % loop.length];
+    const heading = Math.atan2(next.x - wp.x, next.z - wp.z);
+    const rx = Math.cos(heading);
+    const rz = -Math.sin(heading);
     cars.push({
       id: i + 1,
-      x: wp.x + lane,
-      z: wp.z,
-      heading: 0,
+      x: wp.x + rx * lane,
+      z: wp.z + rz * lane,
+      heading,
       speed: 11 + (i % 4),
       route,
       waypoint,

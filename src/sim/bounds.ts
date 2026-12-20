@@ -1,11 +1,11 @@
 import { clamp } from './math';
 
-/** Playable dome covering the city, pier, and near shore. */
+/** Playable field covering the oval circuit, infield, and runoff. */
 export const WORLD = {
   minX: -198,
   maxX: 198,
-  minZ: -168,
-  maxZ: 224,
+  minZ: -158,
+  maxZ: 158,
   maxY: 88,
   minY: 0,
 };
@@ -32,7 +32,7 @@ export function nearBoundary(x: number, y: number, z: number, margin = 10): bool
   );
 }
 
-/** Soft clamp with a small inward bounce so vehicles never leave the dome. */
+/** Soft clamp with a small inward bounce so vehicles never leave the barriers. */
 export function clampToWorld(
   x: number,
   y: number,

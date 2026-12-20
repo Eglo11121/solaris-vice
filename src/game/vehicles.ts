@@ -135,8 +135,8 @@ export function createCar(kind: 'gt-x' | 'interceptor' | 'sedan' | 'bike', withL
   if (kind === 'bike') return createBike(withLights);
   const paint = paintMaterial(kind === 'interceptor' ? 0x8d96a8 : kind === 'sedan' ? 0xd7dee8 : 0xff3d8a);
   const under = glowMat(0xff4fd8, 2.4);
-  const brake = glowMat(0xff1a1a, 1.5);
-  const head = glowMat(0xfff4dd, 1.2);
+  const brake = glowMat(0xff1a1a, 2.1);
+  const head = glowMat(0xfff4dd, 2.2);
   const root = new Group();
   const chassis = new Group();
   root.add(chassis);

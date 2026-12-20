@@ -271,14 +271,14 @@ export function applyRam(
 }
 
 export const PARKED_FLEET: { id: VehicleId; x: number; z: number; heading: number }[] = [
-  { id: 'volt-sedan', x: 18, z: 120, heading: -Math.PI / 2 },
-  { id: 'volt-roadster', x: -18, z: 120, heading: Math.PI / 2 },
-  { id: 'cyber-hauler', x: 96, z: 64, heading: 0 },
-  { id: 'hyperion', x: -32, z: 64, heading: Math.PI },
-  { id: 'magnum', x: 32, z: 0, heading: 0 },
-  { id: 'lumen-suv', x: -96, z: 0, heading: Math.PI },
-  { id: 'harbor-semi', x: -150, z: -64, heading: 0 },
-  { id: 'dock-cargo', x: 150, z: -64, heading: Math.PI },
-  { id: 'solaris-saucer', x: 0, z: 92, heading: 0 },
-  { id: 'nova-flyer', x: 64, z: 92, heading: -Math.PI / 2 },
+  { id: 'volt-sedan', x: -18, z: -92, heading: Math.PI / 2 },
+  { id: 'volt-roadster', x: 18, z: -92, heading: Math.PI / 2 },
+  { id: 'cyber-hauler', x: -36, z: -90, heading: Math.PI / 2 },
+  { id: 'hyperion', x: 36, z: -90, heading: Math.PI / 2 },
+  { id: 'magnum', x: 8, z: 18, heading: 0 },
+  { id: 'lumen-suv', x: -10, z: 16, heading: Math.PI },
+  { id: 'harbor-semi', x: -48, z: -88, heading: Math.PI / 2 },
+  { id: 'dock-cargo', x: 48, z: -88, heading: Math.PI / 2 },
+  { id: 'solaris-saucer', x: 0, z: -8, heading: 0 },
+  { id: 'nova-flyer', x: 22, z: 8, heading: -Math.PI / 2 },
 ];

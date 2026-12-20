@@ -36,12 +36,32 @@ import {
   stepTraversal,
 } from '../sim/traversal';
 import {
-  COASTAL_Z,
   buildingAabbs,
   buildPedPaths,
   buildTrafficRoutes,
   surfaceDrag,
 } from '../sim/world';
+import {
+  CIRCUIT,
+  boostPadSpots,
+  createLapState,
+  formatLap,
+  startPose,
+  tickLap,
+} from '../sim/circuit';
+import {
+  Challenge,
+  ChallengeKind,
+  Coin,
+  collectCoins,
+  createChallenge,
+  createCoins,
+  nextChallengeKind,
+  rankForXp,
+  startChallenge,
+  tickChallenge,
+} from '../sim/challenges';
+import { CylinderGeometry, MeshStandardMaterial as StdMat } from 'three';
 import {
   createHelicopter as makeHeliState,
   createRoster,
@@ -55,6 +75,8 @@ const PADS = elevatorPads();
 const ROUTES = buildTrafficRoutes();
 const PED_PATHS = buildPedPaths();
 const AABBS = buildingAabbs();
+const START = startPose();
+const BOOSTS = boostPadSpots();
 
 export class Game {
   private scene = new Scene();
@@ -68,8 +90,8 @@ export class Game {
   private mode: 'title' | 'play' | 'paused' | 'photo' = 'title';
   private timeId: TimeOfDayId = DEFAULT_TIME;
   private quality: GraphicsQuality = DEFAULT_QUALITY;
-  private body: VehicleBody = createVehicle(18, COASTAL_Z, -0.7);
-  private flyer: FlyerBody = createFlyer(18, COASTAL_Z, -0.7);
+  private body: VehicleBody = createVehicle(START.x, START.z, START.heading);
+  private flyer: FlyerBody = createFlyer(START.x, START.z, START.heading);
   private hull = createIntegrity();
   private score = 0;
   private best = Number(localStorage.getItem('solaris-best') || 0);
@@ -85,7 +107,16 @@ export class Game {
   private restarting = false;
   private nitroLatch = false;
   private air = createAir();
-  private foot = createBody(18, COASTAL_Z);
+  private foot = createBody(START.x, START.z);
+  private laps = createLapState();
+  private coins: Coin[] = createCoins();
+  private coinMeshes: Mesh[] = [];
+  private gateMeshes: Mesh[] = [];
+  private challenge: Challenge = createChallenge('checkpoint');
+  private showMissions = false;
+  private xp = Number(localStorage.getItem('solaris-xp') || 0);
+  private onlineNames: string[] = [];
+  private challengeHold = 0;
   private ride = { boarded: false, distance: 40 };
   private trainDistance = 40;
   private inCar = false;
@@ -176,7 +207,15 @@ export class Game {
         this.audio.resume();
         this.audio.nextTrack();
       },
-      mute: () => this.audio.toggleMute(),
+      mute: () => {
+        this.audio.resume();
+        this.audio.toggleMute();
+      },
+      missions: () => {
+        this.showMissions = !this.showMissions;
+      },
+      pickMission: (kind) => this.beginChallenge(kind as ChallengeKind),
+      nextMission: () => this.beginChallenge(nextChallengeKind(this.challenge.kind)),
       time: () => {
         this.timeId = nextTime(this.timeId);
         this.applyTime(true);
@@ -221,7 +260,16 @@ export class Game {
         }
       },
       snap: (players) => this.syncPeers(players),
+      welcome: (_id, players) => {
+        this.syncPeers(players);
+        this.onlineNames = this.net.names;
+      },
+      presence: (presence) => {
+        this.onlineNames = presence.names;
+      },
     });
+    this.net.connect(`Rider${Math.floor(Math.random() * 90 + 10)}`);
+    this.mountPickups();
     this.policeCars = Array.from({ length: 6 }, () => createCar('interceptor', false));
     for (const car of this.policeCars) {
       car.paint.color.set('#141c2e');
@@ -257,6 +305,14 @@ export class Game {
     this.scene.add(this.smoke.points, this.sparks.points);
     this.skids = new SkidPool(420);
     this.scene.add(this.skids.mesh);
+    const shadow = new Mesh(
+      new PlaneGeometry(2.6, 4.4),
+      new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.03;
+    this.scene.add(shadow);
+    this.scene.userData.contactShadow = shadow;
     const lineMat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
     this.lines = new Mesh(new PlaneGeometry(1, 1), lineMat);
     const rig = new Group();
@@ -282,9 +338,9 @@ export class Game {
     if (shot === 'sunset' || shot === 'night' || shot === 'inspector') {
       this.mode = 'play';
       this.inCar = true;
-      this.body.x = shot === 'sunset' ? 70 : 36;
-      this.body.z = COASTAL_Z;
-      this.body.heading = -Math.PI / 2;
+      this.body.x = START.x;
+      this.body.z = START.z;
+      this.body.heading = START.heading;
       this.body.speed = 33;
       this.body.nitro = 0.8;
       if (shot === 'inspector') this.showInspector = true;
@@ -358,14 +414,16 @@ export class Game {
     this.air.active = false;
     this.multiplayer = multiplayer;
     this.repairVehicle();
-    this.body.x = 78;
-    this.body.z = COASTAL_Z;
-    this.body.heading = -Math.PI / 2;
+    this.body.x = START.x;
+    this.body.z = START.z;
+    this.body.heading = START.heading;
     this.body.speed = 0;
     this.body.nitro = 1;
     this.heat = 0;
+    this.audio.stopChase(true);
     this.cam.set(this.body.x + 12, 4, this.body.z + 2);
-    if (multiplayer) this.net.connect(`Rider${Math.floor(Math.random() * 90 + 10)}`);
+    if (!this.net.connected) this.net.connect(this.net.name || `Rider${Math.floor(Math.random() * 90 + 10)}`);
+    this.showMissions = false;
   }
 
   private spawnVehicle(index: number): void {
@@ -401,12 +459,15 @@ export class Game {
 
   private respawnFresh(): void {
     this.repairVehicle();
-    this.body.x = 78;
-    this.body.z = COASTAL_Z;
-    this.body.heading = -Math.PI / 2;
+    this.body.x = START.x;
+    this.body.z = START.z;
+    this.body.heading = START.heading;
     this.body.speed = 0;
-    this.flyer.x = 78;
-    this.flyer.z = COASTAL_Z;
+    this.flyer.x = START.x;
+    this.flyer.z = START.z;
+    this.heat = 0;
+    this.audio.stopChase(true);
+    this.audio.haltAll();
     this.flyer.y = vehicleByIndex(this.vehicleIndex).kind === 'saucer' ? 10 : 0;
     this.inCar = true;
     this.banner = 'FRESH RIDE';
@@ -464,7 +525,7 @@ export class Game {
     const cap = QUALITY_PRESETS[this.quality].pixelRatioCap;
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
-    this.stack.setSize(width, height, Math.min(window.devicePixelRatio || 1, cap));
+    this.stack.setSize(width, height, Math.min(window.devicePixelRatio || 1, Math.min(2, cap)));
   }
 
   private update(frameDt: number): void {
@@ -669,7 +730,8 @@ export class Game {
     if (this.shot === 'night' || this.shot === 'inspector') this.poseChase();
     this.boundWarn = Math.max(0, this.boundWarn - frameDt);
     pulseDome(this.scene, this.boundWarn > 0 || nearBoundary(px, py, pz), this.clock);
-    if (this.multiplayer && this.net.connected) {
+    if (playing) this.tickRace(px, pz, heading, speed, simDt);
+    if (this.net.connected) {
       this.net.sendState({
         x: px,
         y: py,
@@ -687,14 +749,22 @@ export class Game {
     if (!this.body.boosting) this.nitroLatch = false;
     this.syncWorld(px, pz, py, heading, speed, simDt || frameDt, tod.headlights);
     this.frameCamera(px, pz, py, heading, speed, frozen ? frameDt : simDt, frameDt);
+    if (this.shot === 'overview') {
+      this.camera.position.set(0, 168, -28);
+      this.camera.lookAt(0, 0, 0);
+      this.camera.fov = 55;
+      this.camera.updateProjectionMatrix();
+    }
     this.paintHud(px, pz, heading, speed, py);
-    this.audio.update(
-      this.inCar ? Math.abs(speed) : 0,
-      this.body.drift,
-      this.heat >= 1 && playing,
-      this.foot.parachute || (this.air.active && this.air.dramatic),
-      frameDt,
-    );
+    this.audio.update({
+      speed: this.inCar ? Math.abs(speed) : 0,
+      drift: this.body.drift,
+      chase: this.heat >= 1 && playing && !this.hull.wrecked,
+      wind: this.foot.parachute || (this.air.active && this.air.dramatic),
+      playing: playing && this.mode === 'play',
+      wrecked: this.hull.wrecked,
+    });
+    if (!playing || this.hull.wrecked || this.heat < 1) this.audio.stopChase(true);
     this.input.endFrame();
   }
 
@@ -878,6 +948,8 @@ export class Game {
     }
     if (this.hull.wrecked) {
       this.audio.explode();
+      this.audio.stopChase(true);
+      this.heat = 0;
       this.banner = 'WRECKED / VEHICLE DESTROYED';
       this.bannerT = 2.4;
       for (let i = 0; i < 18; i++) {
@@ -935,8 +1007,9 @@ export class Game {
         this.cash = Math.max(0, this.cash - 200);
         this.heat = 0;
         this.body.speed = 0;
-        this.body.x = 78;
-        this.body.z = COASTAL_Z;
+        this.body.x = START.x;
+        this.body.z = START.z;
+        this.audio.stopChase(true);
         this.bust = 0;
         if (this.contract?.kind === 'evasion') this.contract = tickContract(this.contract, { driftScore: 0, x: px, z: pz, speed: 0, busted: true, inZone: false }, dt);
       }
@@ -1038,6 +1111,12 @@ export class Game {
       active.setLights(headlights || this.air.active, headlights ? 42 : 0);
       active.setNitro(this.body.boosting ? 0.75 + Math.sin(this.clock * 42) * 0.25 : 0);
       active.underglow.emissiveIntensity = 1.6 + timeById(this.timeId).neon;
+      const blob = this.scene.userData.contactShadow as Mesh | undefined;
+      if (blob) {
+        blob.visible = true;
+        blob.position.set(this.body.x, Math.max(0.03, py + 0.03), this.body.z);
+        blob.rotation.z = -this.body.heading;
+      }
       if (this.body.drift > 0.42 && !this.air.active) {
         this.skidGap += Math.abs(this.body.speed) * dt;
         const fx = Math.sin(this.body.heading);
@@ -1102,6 +1181,8 @@ export class Game {
       crown.rotation.x = Math.cos(this.clock + seed) * 0.05;
     }
     this.scenery.waterMat.uniforms.uTime.value = this.clock;
+    this.scenery.skyMat.uniforms.uTime.value = this.clock;
+    this.syncPickups();
     this.smoke.update(dt);
     this.sparks.update(dt);
     const lineMat = this.scene.userData.lines as MeshBasicMaterial;
@@ -1118,9 +1199,9 @@ export class Game {
     this.scenery.sun.target.position.set(px, py, pz);
     if (this.mode === 'title' || this.shot === 'title') {
       const orbit = this.shot === 'title' ? 0.35 : this.clock * 0.08;
-      cam.position.set(86 + Math.sin(orbit) * 16, 23, 208 + Math.cos(orbit) * 10);
-      cam.lookAt(-4, 10, 78);
-      cam.fov = 62;
+      cam.position.set(40 + Math.sin(orbit) * 30, 92, -210 + Math.cos(orbit) * 16);
+      cam.lookAt(0, 0, -20);
+      cam.fov = 58;
       cam.updateProjectionMatrix();
       return;
     }
@@ -1225,6 +1306,8 @@ export class Game {
       stars: wantedStars(this.heat),
       partial: this.heat - wantedStars(this.heat),
       cash: this.cash,
+      xp: this.xp,
+      rank: rankForXp(this.xp).rank,
       rep: this.rep,
       combo: this.combo,
       score: this.score,
@@ -1243,8 +1326,16 @@ export class Game {
       showInspector: this.showInspector && this.mode !== 'photo',
       showContracts: this.showContracts && this.mode === 'play',
       showGarage: this.showGarage,
+      showMissions: this.showMissions,
       offer: this.contract?.status === 'offered' ? this.contract : null,
       active: this.contract?.status === 'active' ? this.contract : null,
+      challenge: this.challenge,
+      lap: this.laps.lap,
+      lapTime: formatLap(this.laps.currentMs),
+      bestLap: formatLap(this.laps.bestMs),
+      onlineLabel: this.onlineLabel(),
+      onlineNames: this.onlineNames,
+      coins: this.coins,
       px,
       pz,
       heading,
@@ -1263,6 +1354,105 @@ export class Game {
     });
     void py;
     void falling;
+  }
+
+  private onlineLabel(): string {
+    if (!this.net.connected) return this.mode === 'play' ? '1 (You)' : 'Offline';
+    const joined = this.net.totalJoined ? ` · ${this.net.totalJoined} joined` : '';
+    return `🟢 ${this.net.onlineCount} Online${joined}`;
+  }
+
+  private mountPickups(): void {
+    const coinMat = new StdMat({ color: 0xffd24a, emissive: 0xffc107, emissiveIntensity: 1.4, metalness: 0.7, roughness: 0.25 });
+    const nitroMat = new StdMat({ color: 0x39fff2, emissive: 0x21ffe8, emissiveIntensity: 1.5, metalness: 0.4, roughness: 0.2 });
+    this.coinMeshes = this.coins.map((coin) => {
+      const mesh = new Mesh(new CylinderGeometry(0.55, 0.55, 0.12, 14), coin.kind === 'nitro' ? nitroMat : coinMat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.set(coin.x, 0.7, coin.z);
+      this.scene.add(mesh);
+      return mesh;
+    });
+  }
+
+  private syncPickups(): void {
+    this.coinMeshes.forEach((mesh, i) => {
+      const coin = this.coins[i];
+      mesh.visible = !!coin && !coin.taken;
+      if (mesh.visible) mesh.rotation.z = this.clock * 2.2;
+    });
+    const gates = this.challenge.status === 'active' ? this.challenge.gates : [];
+    while (this.gateMeshes.length < gates.length) {
+      const mesh = new Mesh(new CylinderGeometry(4.2, 4.2, 0.18, 20), new StdMat({ color: 0x39fff2, emissive: 0x21ffe8, emissiveIntensity: 1.5, transparent: true, opacity: 0.7 }));
+      mesh.rotation.x = Math.PI / 2;
+      this.scene.add(mesh);
+      this.gateMeshes.push(mesh);
+    }
+    this.gateMeshes.forEach((mesh, i) => {
+      const gate = gates[i];
+      mesh.visible = !!gate && i >= this.challenge.nextGate;
+      if (gate) mesh.position.set(gate.x, 1.4, gate.z);
+    });
+  }
+
+  private beginChallenge(kind: ChallengeKind): void {
+    this.challenge = startChallenge(createChallenge(kind, (this.frame + this.xp * 3) >>> 0));
+    this.showMissions = false;
+    this.banner = this.challenge.title.toUpperCase();
+    this.bannerT = 1.8;
+    if (kind === 'escape') this.heat = Math.max(this.heat, 2);
+  }
+
+  private tickRace(px: number, pz: number, heading: number, speed: number, dt: number): void {
+    tickLap(this.laps, px, pz, performance.now(), heading);
+    const pickup = collectCoins(this.coins, px, pz);
+    if (pickup.picked.length) {
+      this.cash += pickup.cash;
+      this.body.nitro = Math.min(1, this.body.nitro + pickup.nitro);
+      this.xp += pickup.picked.length * 8;
+      localStorage.setItem('solaris-xp', String(this.xp));
+      this.audio.pickup();
+      this.banner = pickup.picked.some((c) => c.kind === 'nitro') ? 'NITRO ORB' : `+$${pickup.cash}`;
+      this.bannerT = 0.8;
+    }
+    for (const pad of BOOSTS) {
+      if (Math.hypot(px - pad.x, pz - pad.z) < 5.5) this.body.speed += 10 * dt;
+    }
+    if (this.challenge.status === 'active') {
+      const before = this.challenge.status;
+      this.challenge = tickChallenge(
+        this.challenge,
+        {
+          x: px,
+          z: pz,
+          speed: Math.abs(speed),
+          drift: this.body.drift,
+          heat: this.heat,
+          stuntScore: this.air.active ? 0 : 0,
+          escaped: this.challenge.kind === 'escape' && this.heat < 1 && this.challenge.elapsed > 8,
+        },
+        dt,
+      );
+      if (this.challenge.kind === 'stunt' && this.air.active && this.air.dramatic) this.challenge.progress += dt * 8;
+      const after: string = this.challenge.status;
+      if (before === 'active' && after === 'success') {
+        this.cash += this.challenge.cash;
+        this.xp += this.challenge.xp;
+        localStorage.setItem('solaris-xp', String(this.xp));
+        this.audio.missionFanfare();
+        this.banner = `${this.challenge.title}  +$${this.challenge.cash}`;
+        this.bannerT = 2.4;
+        this.audio.stopChase(true);
+        if (this.challenge.kind === 'escape') this.heat = 0;
+        this.challengeHold = 1.6;
+      } else if (before === 'active' && after === 'failed') {
+        this.banner = 'MISSION FAILED';
+        this.bannerT = 1.8;
+        this.challengeHold = 1.4;
+      }
+    } else if (this.challengeHold > 0) {
+      this.challengeHold -= dt;
+      if (this.challengeHold <= 0) this.beginChallenge(nextChallengeKind(this.challenge.kind));
+    }
   }
 }
 

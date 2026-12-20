@@ -1,5 +1,6 @@
 import { clamp, clampDt, steerToward } from './math';
-import { COASTAL_Z, snapToRoad } from './world';
+import { sampleCircuit } from './circuit';
+import { snapToRoad } from './world';
 
 export interface Offense {
   collision: boolean;
@@ -306,7 +307,7 @@ export function createRoster(): PoliceUnit[] {
   return Array.from({ length: 6 }, (_, i) => ({
     id: `SBA-${i + 1}`,
     x: -120 + i * 36,
-    z: COASTAL_Z - 80,
+    z: sampleCircuit(0.75).z + 18,
     heading: 0,
     speed: 12,
     role: 'patrol' as UnitRole,
@@ -358,10 +359,10 @@ function syncRoster(units: PoliceUnit[], level: number, playerX: number, playerZ
 }
 
 const PATROL: { x: number; z: number }[] = [
-  { x: -160, z: COASTAL_Z },
-  { x: 160, z: COASTAL_Z },
-  { x: 160, z: 0 },
-  { x: -160, z: 0 },
+  sampleCircuit(0.75),
+  sampleCircuit(0.0),
+  sampleCircuit(0.25),
+  sampleCircuit(0.5),
 ];
 
 export function stepChaser(

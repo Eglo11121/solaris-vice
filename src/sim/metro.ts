@@ -4,10 +4,10 @@ import { wrapAngle } from './math';
 export const METRO = {
   y: 22,
   cx: 0,
-  cz: 4,
-  hx: 136,
-  hz: 150,
-  radius: 40,
+  cz: 0,
+  hx: 172,
+  hz: 132,
+  radius: 36,
   speed: 18,
   boardRadius: 11,
 };
