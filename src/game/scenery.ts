@@ -29,6 +29,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { WORLD } from '../sim/bounds';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { metroStations, sampleTrack, trackLength } from '../sim/metro';
 import { STUNT_COURSES, StuntCourse } from '../sim/stunts';
@@ -168,7 +169,7 @@ function merged(parts: BufferGeometry[]): BufferGeometry | null {
 }
 
 export function createScenery(scene: Scene): Scenery {
-  scene.fog = new FogExp2('#3a1844', 0.0042);
+  scene.fog = new FogExp2('#3a1844', 0.0026);
   const hemi = new HemisphereLight('#ff8ec8', '#2a1438', 0.48);
   scene.add(hemi);
   const sun = new DirectionalLight('#ffb07a', 3.35);
@@ -227,27 +228,29 @@ export function createScenery(scene: Scene): Scenery {
     depthWrite: false,
     fog: true,
   });
-  const water = new Mesh(new PlaneGeometry(980, 460, 56, 36), waterMat);
+  const water = new Mesh(new PlaneGeometry(980, 420, 56, 36), waterMat);
   water.rotation.x = -Math.PI / 2;
-  water.position.set(0, 0.05, OCEAN_Z + 150);
+  water.position.set(0, -0.08, OCEAN_Z + 206);
   water.renderOrder = 1;
   scene.add(water);
 
   const ground = new Mesh(
-    new PlaneGeometry(CITY.maxX - CITY.minX + 80, 340),
+    new PlaneGeometry(CITY.maxX - CITY.minX + 80, 420),
     new MeshStandardMaterial({ color: 0x14120f, roughness: 1 }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -0.05, -10);
+  ground.position.set(0, -0.22, 10);
   ground.receiveShadow = true;
   scene.add(ground);
+
+  addWorldDome(scene);
 
   const sand = new Mesh(
     new PlaneGeometry(AVENUE_X[AVENUE_X.length - 1] - AVENUE_X[0] + 40, 28),
     new MeshStandardMaterial({ map: sandTexture(), roughness: 0.95, metalness: 0 }),
   );
   sand.rotation.x = -Math.PI / 2;
-  sand.position.set(0, 0.01, (COASTAL_Z + OCEAN_Z) / 2 + 6);
+  sand.position.set(0, 0.02, (COASTAL_Z + OCEAN_Z) / 2 + 10);
   sand.receiveShadow = true;
   scene.add(sand);
 
@@ -391,9 +394,32 @@ function buildRoads(scene: Scene): void {
   const cross = crosswalkTexture();
   const concrete = concreteTexture();
   asphalt.anisotropy = 8;
-  const roadMat = new MeshStandardMaterial({ map: asphalt, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.45 });
-  const crossMat = new MeshStandardMaterial({ map: cross, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.45 });
-  const walkMat = new MeshStandardMaterial({ map: concrete, roughness: 0.9, metalness: 0.02 });
+  const roadMat = new MeshStandardMaterial({
+    map: asphalt,
+    roughness: 0.58,
+    metalness: 0.06,
+    envMapIntensity: 0.35,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    depthWrite: true,
+    depthTest: true,
+    transparent: false,
+    side: DoubleSide,
+  });
+  const crossMat = new MeshStandardMaterial({
+    map: cross,
+    roughness: 0.58,
+    metalness: 0.06,
+    envMapIntensity: 0.35,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+    depthWrite: true,
+    transparent: false,
+    side: DoubleSide,
+  });
+  const walkMat = new MeshStandardMaterial({ map: concrete, roughness: 0.9, metalness: 0.02, side: DoubleSide });
   const parts: BufferGeometry[] = [];
   const walks: BufferGeometry[] = [];
   const cutsZ = [...STREET_Z, COASTAL_Z];
@@ -403,9 +429,9 @@ function buildRoads(scene: Scene): void {
       const z0 = cutsZ[i] + ROAD_HALF;
       const z1 = cutsZ[i + 1] - ROAD_HALF;
       if (z1 - z0 < 2) continue;
-      pushRibbon(parts, ROAD_W, z1 - z0, x, 0.03, (z0 + z1) / 2, 'z');
-      pushRibbon(walks, 3.2, z1 - z0, x + ROAD_HALF + 1.7, 0.1, (z0 + z1) / 2, 'z');
-      pushRibbon(walks, 3.2, z1 - z0, x - ROAD_HALF - 1.7, 0.1, (z0 + z1) / 2, 'z');
+      pushRibbon(parts, ROAD_W, z1 - z0, x, 0.09, (z0 + z1) / 2, 'z');
+      pushRibbon(walks, 3.2, z1 - z0, x + ROAD_HALF + 1.7, 0.15, (z0 + z1) / 2, 'z');
+      pushRibbon(walks, 3.2, z1 - z0, x - ROAD_HALF - 1.7, 0.15, (z0 + z1) / 2, 'z');
     }
   }
   for (const z of cutsZ) {
@@ -413,9 +439,9 @@ function buildRoads(scene: Scene): void {
       const x0 = cutsX[i] + ROAD_HALF;
       const x1 = cutsX[i + 1] - ROAD_HALF;
       if (x1 - x0 < 2) continue;
-      pushRibbon(parts, x1 - x0, ROAD_W, (x0 + x1) / 2, 0.03, z, 'x');
-      pushRibbon(walks, x1 - x0, 3.2, (x0 + x1) / 2, 0.1, z + ROAD_HALF + 1.7, 'x');
-      if (z !== COASTAL_Z) pushRibbon(walks, x1 - x0, 3.2, (x0 + x1) / 2, 0.1, z - ROAD_HALF - 1.7, 'x');
+      pushRibbon(parts, x1 - x0, ROAD_W, (x0 + x1) / 2, 0.09, z, 'x');
+      pushRibbon(walks, x1 - x0, 3.2, (x0 + x1) / 2, 0.15, z + ROAD_HALF + 1.7, 'x');
+      if (z !== COASTAL_Z) pushRibbon(walks, x1 - x0, 3.2, (x0 + x1) / 2, 0.15, z - ROAD_HALF - 1.7, 'x');
     }
   }
   const crosses: BufferGeometry[] = [];
@@ -423,7 +449,7 @@ function buildRoads(scene: Scene): void {
     for (const z of cutsZ) {
       const geo = new PlaneGeometry(ROAD_W, ROAD_W);
       geo.rotateX(-Math.PI / 2);
-      geo.translate(x, 0.035, z);
+      geo.translate(x, 0.115, z);
       crosses.push(geo);
     }
   }
@@ -431,24 +457,35 @@ function buildRoads(scene: Scene): void {
   const crossGeo = merged(crosses);
   const walkGeo = merged(walks);
   if (roadGeo) {
+    roadGeo.computeBoundingSphere();
+    roadGeo.computeBoundingBox();
     const mesh = new Mesh(roadGeo, roadMat);
     mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 0;
     scene.add(mesh);
   }
   if (crossGeo) {
+    crossGeo.computeBoundingSphere();
     const mesh = new Mesh(crossGeo, crossMat);
     mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
     scene.add(mesh);
   }
-  if (walkGeo) scene.add(new Mesh(walkGeo, walkMat));
+  if (walkGeo) {
+    walkGeo.computeBoundingSphere();
+    const walkMesh = new Mesh(walkGeo, walkMat);
+    walkMesh.frustumCulled = false;
+    scene.add(walkMesh);
+  }
   const edge = new MeshStandardMaterial({ color: 0x39fff2, emissive: 0x21f0ff, emissiveIntensity: 2.2, roughness: 0.3 });
   const edge2 = new MeshStandardMaterial({ color: 0xff3d8a, emissive: 0xff2f86, emissiveIntensity: 2.2, roughness: 0.3 });
   const north = new Mesh(new PlaneGeometry(AVENUE_X[AVENUE_X.length - 1] - AVENUE_X[0], 0.35), edge);
   north.rotation.x = -Math.PI / 2;
-  north.position.set(0, 0.08, COASTAL_Z + ROAD_HALF - 0.3);
+  north.position.set(0, 0.13, COASTAL_Z + ROAD_HALF - 0.3);
   const south = new Mesh(new PlaneGeometry(AVENUE_X[AVENUE_X.length - 1] - AVENUE_X[0], 0.35), edge2);
   south.rotation.x = -Math.PI / 2;
-  south.position.set(0, 0.08, COASTAL_Z - ROAD_HALF + 0.3);
+  south.position.set(0, 0.13, COASTAL_Z - ROAD_HALF + 0.3);
   scene.add(north, south);
   scene.userData.roads = [roadMat, crossMat];
 }
@@ -820,4 +857,43 @@ export function placeTrain(cars: Group[], distance: number): void {
     car.position.set(pose.x, pose.y, pose.z);
     car.rotation.y = pose.heading;
   });
+}
+
+function addWorldDome(scene: Scene): void {
+  const cx = (WORLD.minX + WORLD.maxX) / 2;
+  const cz = (WORLD.minZ + WORLD.maxZ) / 2;
+  const rx = (WORLD.maxX - WORLD.minX) / 2;
+  const rz = (WORLD.maxZ - WORLD.minZ) / 2;
+  const mat = new MeshBasicMaterial({
+    color: 0x39fff2,
+    transparent: true,
+    opacity: 0.07,
+    depthWrite: false,
+    side: DoubleSide,
+  });
+  const wallN = new Mesh(new PlaneGeometry(rx * 2, WORLD.maxY), mat);
+  wallN.position.set(cx, WORLD.maxY / 2, WORLD.maxZ);
+  const wallS = wallN.clone();
+  wallS.position.z = WORLD.minZ;
+  const wallE = new Mesh(new PlaneGeometry(rz * 2, WORLD.maxY), mat.clone());
+  wallE.position.set(WORLD.maxX, WORLD.maxY / 2, cz);
+  wallE.rotation.y = Math.PI / 2;
+  const wallW = wallE.clone();
+  wallW.position.x = WORLD.minX;
+  const ceiling = new Mesh(new PlaneGeometry(rx * 2, rz * 2), mat.clone());
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(cx, WORLD.maxY, cz);
+  for (const mesh of [wallN, wallS, wallE, wallW, ceiling]) {
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    scene.add(mesh);
+  }
+  scene.userData.domeMats = [wallN, wallS, wallE, wallW, ceiling].map((m) => m.material as MeshBasicMaterial);
+}
+
+export function pulseDome(scene: Scene, hot: boolean, time: number): void {
+  const mats = scene.userData.domeMats as MeshBasicMaterial[] | undefined;
+  if (!mats) return;
+  const shimmer = hot ? 0.16 + Math.abs(Math.sin(time * 8)) * 0.18 : 0.06 + Math.abs(Math.sin(time * 1.4)) * 0.03;
+  for (const mat of mats) mat.opacity = shimmer;
 }

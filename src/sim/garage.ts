@@ -1,16 +1,48 @@
 import { PLAYER_TUNING, VehicleTuning } from './physics';
 
-export type VehicleId = 'gt-x' | 'cyber-bike' | 'interceptor';
+export type VehicleId =
+  | 'gt-x'
+  | 'cyber-bike'
+  | 'interceptor'
+  | 'volt-sedan'
+  | 'volt-roadster'
+  | 'cyber-hauler'
+  | 'hyperion'
+  | 'magnum'
+  | 'lumen-suv'
+  | 'harbor-semi'
+  | 'dock-cargo'
+  | 'solaris-saucer'
+  | 'nova-flyer';
+
+export type VehicleKind = 'car' | 'bike' | 'truck' | 'saucer' | 'flyer';
 
 export interface VehicleDef {
   id: VehicleId;
   name: string;
-  kind: 'car' | 'bike';
+  kind: VehicleKind;
   blurb: string;
   tuning: VehicleTuning;
-  /** Apex Interceptor shoves roadblock cruisers aside instead of stopping. */
+  /** Apex Interceptor and heavy trucks shove roadblock cruisers aside. */
   ram: boolean;
+  flying: boolean;
+  mass: number;
+  unlocked: true;
 }
+
+const truckTune = (maxSpeed: number, accel: number, yaw: number): VehicleTuning => ({
+  maxSpeed,
+  reverseMax: 9,
+  accel,
+  brake: 26,
+  drag: 0.52,
+  nitroAccel: 12,
+  nitroMax: maxSpeed + 8,
+  nitroBurn: 0.3,
+  nitroRegen: 0.12,
+  yawRate: yaw,
+  rollGain: 0.08,
+});
 
 export const VEHICLES: VehicleDef[] = [
   {
@@ -20,6 +52,9 @@ export const VEHICLES: VehicleDef[] = [
     blurb: 'Balanced supercar',
     tuning: PLAYER_TUNING,
     ram: false,
+    flying: false,
+    mass: 1,
+    unlocked: true,
   },
   {
     id: 'cyber-bike',
@@ -40,6 +75,9 @@ export const VEHICLES: VehicleDef[] = [
       rollGain: 0.42,
     },
     ram: false,
+    flying: false,
+    mass: 0.7,
+    unlocked: true,
   },
   {
     id: 'interceptor',
@@ -60,6 +98,119 @@ export const VEHICLES: VehicleDef[] = [
       rollGain: 0.1,
     },
     ram: true,
+    flying: false,
+    mass: 1.25,
+    unlocked: true,
+  },
+  {
+    id: 'volt-sedan',
+    name: 'Volt Sedan',
+    kind: 'car',
+    blurb: 'Quiet electric fastback with a glass roof',
+    tuning: { ...PLAYER_TUNING, maxSpeed: 52, accel: 28, drag: 0.32, yawRate: 1.18, nitroAccel: 22, nitroMax: 70 },
+    ram: false,
+    flying: false,
+    mass: 1.05,
+    unlocked: true,
+  },
+  {
+    id: 'volt-roadster',
+    name: 'Volt Roadster',
+    kind: 'car',
+    blurb: 'Open electric roadster, sharp turn-in',
+    tuning: { ...PLAYER_TUNING, maxSpeed: 58, accel: 32, yawRate: 1.42, rollGain: 0.26, nitroMax: 76 },
+    ram: false,
+    flying: false,
+    mass: 0.9,
+    unlocked: true,
+  },
+  {
+    id: 'cyber-hauler',
+    name: 'Cyber Hauler',
+    kind: 'truck',
+    blurb: 'Angular electric pickup with a neon lightbar',
+    tuning: truckTune(44, 16, 0.82),
+    ram: true,
+    flying: false,
+    mass: 1.45,
+    unlocked: true,
+  },
+  {
+    id: 'hyperion',
+    name: 'Hyperion X',
+    kind: 'car',
+    blurb: 'Low hypercar with a full-width light blade',
+    tuning: { ...PLAYER_TUNING, maxSpeed: 68, accel: 34, yawRate: 1.36, nitroMax: 88, nitroAccel: 40 },
+    ram: false,
+    flying: false,
+    mass: 0.92,
+    unlocked: true,
+  },
+  {
+    id: 'magnum',
+    name: 'Magnum V8',
+    kind: 'car',
+    blurb: 'Long-nose muscle car, heavy rear squat',
+    tuning: { ...PLAYER_TUNING, maxSpeed: 56, accel: 26, yawRate: 1.05, drag: 0.4, rollGain: 0.18 },
+    ram: false,
+    flying: false,
+    mass: 1.15,
+    unlocked: true,
+  },
+  {
+    id: 'lumen-suv',
+    name: 'Lumen SUV',
+    kind: 'car',
+    blurb: 'Tall luxury SUV with a lightbar roof',
+    tuning: truckTune(48, 18, 0.9),
+    ram: true,
+    flying: false,
+    mass: 1.35,
+    unlocked: true,
+  },
+  {
+    id: 'harbor-semi',
+    name: 'Harbor Semi',
+    kind: 'truck',
+    blurb: 'Tall cab and cargo trailer, slow but unstoppable',
+    tuning: truckTune(38, 11, 0.58),
+    ram: true,
+    flying: false,
+    mass: 1.9,
+    unlocked: true,
+  },
+  {
+    id: 'dock-cargo',
+    name: 'Dock Cargo',
+    kind: 'truck',
+    blurb: 'Box truck for harbor runs',
+    tuning: truckTune(40, 13, 0.66),
+    ram: true,
+    flying: false,
+    mass: 1.6,
+    unlocked: true,
+  },
+  {
+    id: 'solaris-saucer',
+    name: 'Solaris Saucer',
+    kind: 'saucer',
+    blurb: 'Hovering UFO — climb, dive, and fly the bay',
+    tuning: { ...PLAYER_TUNING, maxSpeed: 48, accel: 26, yawRate: 1.55, nitroMax: 62 },
+    ram: false,
+    flying: true,
+    mass: 0.8,
+    unlocked: true,
+  },
+  {
+    id: 'nova-flyer',
+    name: 'Nova Flyer',
+    kind: 'flyer',
+    blurb: 'Hover sports car — drive the streets or take off',
+    tuning: { ...PLAYER_TUNING, maxSpeed: 60, accel: 30, yawRate: 1.4, nitroMax: 80 },
+    ram: false,
+    flying: true,
+    mass: 0.95,
+    unlocked: true,
   },
 ];
 
@@ -96,6 +247,10 @@ export function vehicleByIndex(index: number): VehicleDef {
   return VEHICLES[cycleVehicle(index, 0)];
 }
 
+export function vehicleById(id: string): VehicleDef {
+  return VEHICLES.find((v) => v.id === id) ?? VEHICLES[0];
+}
+
 export function paintByIndex(index: number): PaintPreset {
   return PAINTS[cyclePaint(index, 0)];
 }
@@ -114,3 +269,16 @@ export function applyRam(
   unit.heading = playerHeading;
   unit.speed = Math.max(unit.speed, playerSpeed * 0.45);
 }
+
+export const PARKED_FLEET: { id: VehicleId; x: number; z: number; heading: number }[] = [
+  { id: 'volt-sedan', x: 18, z: 120, heading: -Math.PI / 2 },
+  { id: 'volt-roadster', x: -18, z: 120, heading: Math.PI / 2 },
+  { id: 'cyber-hauler', x: 96, z: 64, heading: 0 },
+  { id: 'hyperion', x: -32, z: 64, heading: Math.PI },
+  { id: 'magnum', x: 32, z: 0, heading: 0 },
+  { id: 'lumen-suv', x: -96, z: 0, heading: Math.PI },
+  { id: 'harbor-semi', x: -150, z: -64, heading: 0 },
+  { id: 'dock-cargo', x: 150, z: -64, heading: Math.PI },
+  { id: 'solaris-saucer', x: 0, z: 92, heading: 0 },
+  { id: 'nova-flyer', x: 64, z: 92, heading: -Math.PI / 2 },
+];

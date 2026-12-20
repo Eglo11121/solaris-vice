@@ -28,20 +28,20 @@ function hash(x: number, y: number): number {
 
 export function asphaltTexture(): Texture {
   const { canvas: el, ctx } = canvas(512, 512);
-  ctx.fillStyle = '#2a2e33';
+  ctx.fillStyle = '#1c2026';
   ctx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 2800; i++) {
     const x = (hash(i, 1) * 512) | 0;
     const y = (hash(i, 2) * 512) | 0;
-    const shade = 28 + ((hash(i, 3) * 40) | 0);
-    ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 4})`;
+    const shade = 22 + ((hash(i, 3) * 36) | 0);
+    ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
     ctx.fillRect(x, y, 2, 2);
   }
-  ctx.fillStyle = '#d9dde3';
-  ctx.fillRect(18, 0, 8, 512);
-  ctx.fillRect(486, 0, 8, 512);
-  ctx.fillStyle = '#f4f6f8';
-  for (let y = 20; y < 512; y += 64) ctx.fillRect(246, y, 20, 34);
+  ctx.fillStyle = '#f2f5f8';
+  ctx.fillRect(16, 0, 10, 512);
+  ctx.fillRect(486, 0, 10, 512);
+  ctx.fillStyle = '#ffe27a';
+  for (let y = 20; y < 512; y += 64) ctx.fillRect(244, y, 24, 36);
   ctx.fillStyle = 'rgba(255,255,255,0.04)';
   ctx.fillRect(70, 0, 150, 512);
   ctx.fillRect(292, 0, 150, 512);

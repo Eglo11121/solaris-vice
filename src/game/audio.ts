@@ -37,6 +37,26 @@ export class Soundscape {
     this.step = 0;
   }
 
+  setEngineKind(kind: 'combustion' | 'electric' | 'ufo'): void {
+    if (!this.engine) return;
+    this.engine.osc.type = kind === 'electric' ? 'sine' : kind === 'ufo' ? 'triangle' : 'sawtooth';
+  }
+
+  crash(intensity = 0.5): void {
+    this.blip(90 + intensity * 40, 0.12, 0.12, 'square');
+    this.noiseBurst(0.08 + intensity * 0.08, 0.16);
+  }
+
+  explode(): void {
+    this.blip(48, 0.4, 0.2, 'sawtooth');
+    this.noiseBurst(0.22, 0.45);
+  }
+
+  nitroWhoosh(): void {
+    this.blip(420, 0.18, 0.08, 'triangle');
+    this.noiseBurst(0.06, 0.2);
+  }
+
   update(speed: number, drift: number, sirenOn: boolean, windOn: boolean, dt: number): void {
     if (!this.ctx || !this.master) return;
     if (this.engine) {
@@ -165,6 +185,36 @@ export class Soundscape {
     gain.connect(music);
     osc.start(when);
     osc.stop(when + dur + 0.02);
+  }
+
+  private blip(freq: number, dur: number, amp: number, type: OscillatorType): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq * 0.4), now + dur);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(amp, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  private noiseBurst(amp: number, dur: number): void {
+    if (!this.ctx || !this.master || !this.noiseBuf || this.muted) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(amp, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+    src.stop(now + dur);
   }
 
   private noiseBlip(when: number, dur: number): void {

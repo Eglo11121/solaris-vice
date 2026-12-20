@@ -125,15 +125,17 @@ export function stepVehicle(
   const driftTarget = drifting ? clamp(0.48 + absSpeed / 90 + (handbrake ? 0.2 : 0), 0, 1) : 0;
   body.drift += (driftTarget - body.drift) * (1 - Math.exp(-5.5 * dt));
   const driftBoost = 1 + body.drift * 0.45;
+  // Chase camera looking along heading has screen-right opposite +heading,
+  // so positive steer (Right) must decrease heading to turn the nose right.
   const yaw = body.steer * speedGate * highDamp * tuning.yawRate * driftBoost * Math.sign(body.speed || 1);
-  body.yawRate = yaw;
-  body.heading = wrapAngle(body.heading + yaw * dt);
+  body.yawRate = -yaw;
+  body.heading = wrapAngle(body.heading - yaw * dt);
 
   body.x += Math.sin(body.heading) * body.speed * dt;
   body.z += Math.cos(body.heading) * body.speed * dt;
 
   const lean = clamp(absSpeed / 28, 0, 1);
-  const targetRoll = -body.steer * lean * tuning.rollGain * (1 + body.drift * 0.35);
+  const targetRoll = body.steer * lean * tuning.rollGain * (1 + body.drift * 0.35);
   const accelNorm = drive / tuning.accel;
   const targetPitch = -accelNorm * 0.04 + (input.brake ? 0.055 : 0) - (wantsNitro ? 0.03 : 0);
   const vis = 1 - Math.exp(-6 * dt);
@@ -142,6 +144,53 @@ export function stepVehicle(
 
   const driftScore = body.drift > 0.38 ? body.drift * absSpeed * dt * 2.4 : 0;
   return { driftScore, boosting: wantsNitro };
+}
+
+export interface FlyerBody extends VehicleBody {
+  y: number;
+  vy: number;
+}
+
+export function createFlyer(x = 0, z = 0, heading = 0): FlyerBody {
+  return { ...createVehicle(x, z, heading), y: 10, vy: 0 };
+}
+
+/** Hover saucer: WASD flies, Space climbs, Control descends. */
+export function stepFlyer(
+  body: FlyerBody,
+  input: VehicleInput & { climb: number },
+  dtIn: number,
+): void {
+  const dt = clampDt(dtIn);
+  const steerTarget = clamp(input.steer, -1, 1);
+  body.steer += (steerTarget - body.steer) * (1 - Math.exp(-8 * dt));
+  const yaw = body.steer * 1.55;
+  body.yawRate = -yaw;
+  body.heading = wrapAngle(body.heading - yaw * dt);
+
+  const thrust = input.throttle * (input.nitro ? 38 : 26);
+  body.speed += thrust * dt;
+  body.speed -= body.speed * 0.55 * dt;
+  body.speed = clamp(body.speed, -16, input.nitro ? 62 : 48);
+
+  body.vy += clamp(input.climb, -1, 1) * 22 * dt;
+  body.vy -= body.vy * 2.4 * dt;
+  body.vy = clamp(body.vy, -18, 18);
+  body.y += body.vy * dt;
+  if (body.y < 2.4) {
+    body.y = 2.4;
+    if (body.vy < 0) body.vy = 0;
+  }
+  if (body.y > 86) {
+    body.y = 86;
+    if (body.vy > 0) body.vy = 0;
+  }
+
+  body.x += Math.sin(body.heading) * body.speed * dt;
+  body.z += Math.cos(body.heading) * body.speed * dt;
+  body.roll += (-body.steer * 0.28 - body.roll) * (1 - Math.exp(-6 * dt));
+  body.pitch += (-input.throttle * 0.08 - body.pitch) * (1 - Math.exp(-5 * dt));
+  body.boosting = input.nitro && input.throttle > 0.2;
 }
 
 export interface Aabb {

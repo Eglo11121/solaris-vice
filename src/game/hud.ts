@@ -1,14 +1,17 @@
 import { QUALITY_PRESETS, GraphicsQuality } from '../sim/quality';
 import { InspectorSnapshot } from '../sim/director';
 import { Contract } from '../sim/missions';
+import { VEHICLES } from '../sim/garage';
 import { AVENUE_X, COASTAL_Z, PIER, STREET_Z } from '../sim/world';
 import { metroStations, sampleTrack, trackLength } from '../sim/metro';
 import { elevatorPads } from '../sim/traversal';
+import { escapeHtml } from '../sim/chat';
+import type { ChatLine } from './net';
 
 export interface MapBlip {
   x: number;
   z: number;
-  kind: 'police' | 'heli' | 'train' | 'station' | 'elevator' | 'goal';
+  kind: 'police' | 'heli' | 'train' | 'station' | 'elevator' | 'goal' | 'peer';
 }
 
 export interface HudView {
@@ -20,6 +23,9 @@ export interface HudView {
   cash: number;
   rep: number;
   combo: number;
+  score: number;
+  best: number;
+  health: number;
   mission: string;
   prompt: string;
   banner: string;
@@ -32,29 +38,50 @@ export interface HudView {
   inspector: InspectorSnapshot | null;
   showInspector: boolean;
   showContracts: boolean;
+  showGarage: boolean;
   offer: Contract | null;
   active: Contract | null;
   px: number;
   pz: number;
   heading: number;
   blips: MapBlip[];
+  flying: boolean;
+  wrecked: boolean;
+  boundWarn: boolean;
+  chatOpen: boolean;
+  chatUnread: number;
+  chatLines: ChatLine[];
+  multiplayer: boolean;
+  vehicleIndex: number;
 }
 
 export class Hud {
   private root: HTMLElement;
   private map: HTMLCanvasElement;
   private mapCtx: CanvasRenderingContext2D;
+  private chatLog: HTMLElement;
+  private chatInput: HTMLInputElement;
 
   constructor(
     root: HTMLElement,
     private actions: {
       play: () => void;
+      multiplayer: () => void;
       quality: (q: GraphicsQuality) => void;
       resume: () => void;
       accept: () => void;
       closeContracts: () => void;
       radio: () => void;
       mute: () => void;
+      time: () => void;
+      garage: () => void;
+      pickVehicle: (index: number) => void;
+      repair: () => void;
+      restart: () => void;
+      chatToggle: () => void;
+      chatSend: (text: string) => void;
+      chatFocus: (on: boolean) => void;
+      hold: (code: string, on: boolean) => void;
     },
   ) {
     this.root = root;
@@ -64,9 +91,12 @@ export class Hud {
         <p class="kicker">Solaris Bay</p>
         <h1>SOLARIS<br/>VICE</h1>
         <p class="tag">Neon-coastal open world</p>
-        <button id="play" type="button">PLAY SOLARIS VICE</button>
+        <div class="title-actions">
+          <button id="play" type="button">PLAY SOLARIS VICE</button>
+          <button id="multi" type="button">MULTIPLAYER</button>
+        </div>
         <div class="quality-row" id="title-quality"></div>
-        <p class="legend">WASD drive · Space brake / jump / chute · Shift nitro · F exit · E metro & elevators · V vehicle · C paint · P photo · G contracts · I director · T time · M mute · Esc pause</p>
+        <p class="legend">WASD drive · Space brake / jump / climb · Shift nitro · F exit · E metro · V garage · C paint · T time · M mute</p>
       </section>
       <section id="play-hud">
         <div class="glass mission" id="mission"></div>
@@ -75,16 +105,48 @@ export class Hud {
         <div class="glass wanted-wrap">
           <div id="stars"></div>
           <div id="money"></div>
+          <div id="scoreline"></div>
         </div>
         <div class="glass vehicle-tag" id="vehicle-tag"></div>
-        <canvas id="minimap" width="180" height="180"></canvas>
+        <div class="glass health-wrap"><span>HULL</span><i id="health"><b></b></i></div>
+        <canvas id="minimap" width="160" height="160"></canvas>
         <div class="glass gauge">
           <div class="speed" id="speed">0</div>
           <div class="unit">KM/H</div>
           <div class="nitro"><span id="nitro"></span></div>
         </div>
         <button class="glass radio" id="radio" type="button"></button>
-        <div class="glass legend mini" id="mini-legend">V vehicle · C paint · E board · F exit · P photo · G contracts · I director</div>
+        <button class="glass hud-btn" id="mute-btn" type="button">MUTE</button>
+        <button class="glass hud-btn" id="time-btn" type="button">TIME</button>
+        <button class="glass hud-btn" id="garage-btn" type="button">CARS</button>
+        <button class="glass hud-btn" id="repair-btn" type="button">REPAIR</button>
+        <div class="glass legend mini" id="mini-legend">V garage · C paint · E board · F exit · T time</div>
+        <div id="touch-pad" aria-hidden="false">
+          <div class="touch-cluster left">
+            <button type="button" data-hold="ArrowLeft" class="touch-btn steer">LEFT</button>
+            <button type="button" data-hold="ArrowRight" class="touch-btn steer">RIGHT</button>
+          </div>
+          <div class="touch-cluster right">
+            <button type="button" data-hold="ArrowUp" class="touch-btn gas">GAS</button>
+            <button type="button" data-hold="ArrowDown" class="touch-btn brake">BRAKE</button>
+            <button type="button" data-hold="ShiftLeft" class="touch-btn nitro-btn">NITRO</button>
+            <button type="button" data-hold="Space" class="touch-btn">JUMP</button>
+            <button type="button" data-hold="ControlLeft" class="touch-btn fly-only">DOWN</button>
+            <button type="button" data-tap="KeyF" class="touch-btn">EXIT</button>
+            <button type="button" data-tap="KeyE" class="touch-btn">USE</button>
+          </div>
+        </div>
+        <div id="chat-dock">
+          <button id="chat-toggle" class="glass" type="button">CHAT <i id="chat-badge">0</i></button>
+          <div id="chat-panel" class="glass">
+            <div id="chat-log"></div>
+            <form id="chat-form">
+              <input id="chat-input" maxlength="160" autocomplete="off" placeholder="Message the bay" />
+              <button type="submit">SEND</button>
+            </form>
+          </div>
+        </div>
+        <div id="bound-warn">DOME BARRIER</div>
       </section>
       <section id="pause" class="glass">
         <h2>Paused</h2>
@@ -100,6 +162,17 @@ export class Hud {
           <button id="close-contracts" type="button">CLOSE</button>
         </div>
       </section>
+      <section id="garage" class="glass">
+        <h2>Free Garage</h2>
+        <p>Every vehicle is unlocked.</p>
+        <div id="garage-list"></div>
+        <button id="close-garage" type="button">CLOSE</button>
+      </section>
+      <section id="wreck" class="glass">
+        <h2>VEHICLE DESTROYED</h2>
+        <p>The hull is gone. Restart in a fresh repaired car.</p>
+        <button id="restart-car" type="button">Restart / New Car</button>
+      </section>
       <aside id="inspector" class="glass"></aside>
       <div id="photo-badge">PHOTO MODE — P to resume</div>
     `;
@@ -109,17 +182,76 @@ export class Hud {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('minimap context missing');
     this.mapCtx = ctx;
+    this.chatLog = root.querySelector('#chat-log')!;
+    this.chatInput = root.querySelector('#chat-input')!;
     root.querySelector('#play')?.addEventListener('click', () => actions.play());
+    root.querySelector('#multi')?.addEventListener('click', () => actions.multiplayer());
     root.querySelector('#resume')?.addEventListener('click', () => actions.resume());
     root.querySelector('#accept')?.addEventListener('click', () => actions.accept());
     root.querySelector('#close-contracts')?.addEventListener('click', () => actions.closeContracts());
     root.querySelector('#radio')?.addEventListener('click', () => actions.radio());
+    root.querySelector('#mute-btn')?.addEventListener('click', () => actions.mute());
+    root.querySelector('#time-btn')?.addEventListener('click', () => actions.time());
+    root.querySelector('#garage-btn')?.addEventListener('click', () => actions.garage());
+    root.querySelector('#close-garage')?.addEventListener('click', () => actions.garage());
+    root.querySelector('#repair-btn')?.addEventListener('click', () => actions.repair());
+    root.querySelector('#restart-car')?.addEventListener('click', () => actions.restart());
+    root.querySelector('#chat-toggle')?.addEventListener('click', () => actions.chatToggle());
+    const form = root.querySelector<HTMLFormElement>('#chat-form')!;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      actions.chatSend(this.chatInput.value);
+      this.chatInput.value = '';
+    });
+    this.chatInput.addEventListener('focus', () => actions.chatFocus(true));
+    this.chatInput.addEventListener('blur', () => actions.chatFocus(false));
     this.mountQuality(root.querySelector('#title-quality')!, actions.quality);
     this.mountQuality(root.querySelector('#pause-quality')!, actions.quality);
     const stars = root.querySelector('#stars');
-    if (stars) {
-      stars.innerHTML = Array.from({ length: 5 }, () => '<i></i>').join('');
-    }
+    if (stars) stars.innerHTML = Array.from({ length: 5 }, () => '<i></i>').join('');
+    const list = root.querySelector('#garage-list')!;
+    VEHICLES.forEach((vehicle, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.vehicle = String(index);
+      button.innerHTML = `<b>${vehicle.name}</b><small>FREE · ${vehicle.blurb}</small>`;
+      button.addEventListener('click', () => actions.pickVehicle(index));
+      list.appendChild(button);
+    });
+    this.bindTouch(root);
+  }
+
+  private bindTouch(root: HTMLElement): void {
+    const hold = this.actions.hold;
+    root.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach((button) => {
+      const code = button.dataset.hold!;
+      const on = (event: PointerEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        button.setPointerCapture(event.pointerId);
+        button.classList.add('active');
+        hold(code, true);
+      };
+      const off = (event: PointerEvent) => {
+        event.preventDefault();
+        button.classList.remove('active');
+        hold(code, false);
+      };
+      button.addEventListener('pointerdown', on);
+      button.addEventListener('pointerup', off);
+      button.addEventListener('pointercancel', off);
+      button.addEventListener('lostpointercapture', () => {
+        button.classList.remove('active');
+        hold(code, false);
+      });
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-tap]').forEach((button) => {
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        hold(button.dataset.tap!, true);
+        hold(button.dataset.tap!, false);
+      });
+    });
   }
 
   private mountQuality(host: HTMLElement, onPick: (q: GraphicsQuality) => void): void {
@@ -136,6 +268,8 @@ export class Hud {
 
   update(view: HudView): void {
     this.root.dataset.mode = view.mode;
+    this.root.dataset.flying = view.flying ? '1' : '0';
+    this.root.dataset.touch = matchMedia('(pointer: coarse)').matches || window.innerWidth < 920 ? '1' : '0';
     const setText = (sel: string, value: string) => {
       const el = this.root.querySelector(sel);
       if (el && el.textContent !== value) el.textContent = value;
@@ -144,11 +278,20 @@ export class Hud {
     setText('#prompt', view.prompt);
     setText('#banner', view.banner);
     setText('#money', `$${view.cash.toLocaleString('en-US')}   REP ${view.rep}   COMBO x${(1 + view.combo * 0.15).toFixed(1)}`);
+    setText('#scoreline', `SCORE ${Math.floor(view.score)}   BEST ${Math.floor(view.best)}`);
     setText('#speed', String(Math.round(Math.abs(view.speed) * 3.6)));
     setText('#vehicle-tag', `${view.vehicle}  ·  ${view.paint}`);
     setText('#radio', `${view.muted ? 'MUTED' : 'LUMEN FM'}  ·  ${view.radio}`);
+    setText('#time-btn', 'TIME');
+    const timeBtn = this.root.querySelector<HTMLElement>('#time-btn');
+    if (timeBtn) timeBtn.title = view.timeLabel;
     const nitro = this.root.querySelector<HTMLElement>('#nitro');
     if (nitro) nitro.style.width = `${Math.round(view.nitro * 100)}%`;
+    const health = this.root.querySelector<HTMLElement>('#health b');
+    if (health) {
+      health.style.width = `${Math.round(view.health)}%`;
+      health.dataset.stage = view.health < 28 ? 'critical' : view.health < 62 ? 'hurt' : 'ok';
+    }
     const starNodes = this.root.querySelectorAll('#stars i');
     starNodes.forEach((node, i) => {
       node.classList.toggle('on', i < view.stars);
@@ -159,18 +302,42 @@ export class Hud {
     this.root.querySelectorAll('[data-quality]').forEach((node) => {
       node.classList.toggle('active', (node as HTMLElement).dataset.quality === view.quality);
     });
+    this.root.querySelectorAll('[data-vehicle]').forEach((node) => {
+      node.classList.toggle('active', Number((node as HTMLElement).dataset.vehicle) === view.vehicleIndex);
+    });
     const inspector = this.root.querySelector('#inspector');
     if (inspector) {
       inspector.classList.toggle('open', view.showInspector && !!view.inspector);
       if (view.showInspector && view.inspector) inspector.innerHTML = renderInspector(view.inspector);
     }
-    const contracts = this.root.querySelector('#contracts');
-    contracts?.classList.toggle('open', view.showContracts);
+    this.root.querySelector('#contracts')?.classList.toggle('open', view.showContracts);
+    this.root.querySelector('#garage')?.classList.toggle('open', view.showGarage && view.mode === 'play');
+    this.root.querySelector('#wreck')?.classList.toggle('open', view.wrecked);
+    this.root.querySelector('#chat-panel')?.classList.toggle('open', view.chatOpen);
+    this.root.querySelector('#chat-dock')?.classList.toggle('mp', view.multiplayer);
+    const badge = this.root.querySelector('#chat-badge');
+    if (badge) {
+      badge.textContent = String(view.chatUnread);
+      (badge as HTMLElement).style.display = view.chatUnread ? 'inline-flex' : 'none';
+    }
+    this.root.querySelector('#bound-warn')?.classList.toggle('show', view.boundWarn);
     const body = this.root.querySelector('#contract-body');
     if (body && view.showContracts) body.innerHTML = renderContract(view.active, view.offer);
     if (view.mode === 'play' || view.mode === 'photo') this.drawMap(view);
     const accept = this.root.querySelector<HTMLButtonElement>('#accept');
     if (accept) accept.style.display = view.active ? 'none' : 'inline-block';
+    this.renderChat(view.chatLines);
+  }
+
+  private renderChat(lines: ChatLine[]): void {
+    const html = lines
+      .slice(-18)
+      .map((line) => `<p class="${line.system ? 'sys' : ''}"><b>${escapeHtml(line.name)}</b> ${escapeHtml(line.text)}</p>`)
+      .join('');
+    if (this.chatLog.innerHTML !== html) {
+      this.chatLog.innerHTML = html;
+      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    }
   }
 
   private drawMap(view: HudView): void {
@@ -244,7 +411,7 @@ export class Hud {
     }
     for (const blip of view.blips) {
       const pt = project(blip.x, blip.z);
-      ctx.fillStyle = blip.kind === 'police' ? '#ff3355' : blip.kind === 'heli' ? '#d6e6ff' : blip.kind === 'goal' ? '#39fff2' : '#ff4f9a';
+      ctx.fillStyle = blip.kind === 'police' ? '#ff3355' : blip.kind === 'heli' ? '#d6e6ff' : blip.kind === 'goal' ? '#39fff2' : blip.kind === 'peer' ? '#ffe27a' : '#ff4f9a';
       ctx.beginPath();
       ctx.arc(pt[0], pt[1], blip.kind === 'goal' ? 4 : 3, 0, Math.PI * 2);
       ctx.fill();

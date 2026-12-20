@@ -4,10 +4,17 @@ import { ParticlePool, SkidPool } from './fx';
 import { Hud, MapBlip } from './hud';
 import { Input } from './input';
 import { RendererStack, probeFloatTargets } from './pipeline';
-import { createScenery, placeTrain } from './scenery';
+import { createScenery, placeTrain, pulseDome } from './scenery';
 import { CarVisual, createAvatar, createCar, createHelicopter, syncPaint } from './vehicles';
-import { applyRam, cyclePaint, cycleVehicle, paintByIndex, ramClearsBlock, vehicleByIndex } from '../sim/garage';
+import { createVehicleVisual } from './fleet';
+import { applyRam, cyclePaint, cycleVehicle, paintByIndex, ramClearsBlock, vehicleByIndex, VEHICLES, PARKED_FLEET } from '../sim/garage';
 import { clamp } from '../sim/math';
+import { clampToWorld, nearBoundary } from '../sim/bounds';
+import { applyImpact, createIntegrity, damageStage, resetIntegrity, tickIntegrity } from '../sim/damage';
+import { createFlyer, stepFlyer } from '../sim/physics';
+import type { FlyerBody } from '../sim/physics';
+import { NetClient, RemotePlayer, ChatLine } from './net';
+import { requestRestartAd } from './ads';
 import { disembark, metroStations, nearestStation, stepRide, stepTrain, tryBoard } from '../sim/metro';
 import { acceptContract, chooseContractKind, contractPayout, createContract, inDriftZone, stepCombo, tickContract } from '../sim/missions';
 import type { Contract } from '../sim/missions';
@@ -51,7 +58,7 @@ const AABBS = buildingAabbs();
 
 export class Game {
   private scene = new Scene();
-  private camera = new PerspectiveCamera(68, 1, 0.2, 2200);
+  private camera = new PerspectiveCamera(68, 1, 0.45, 1800);
   private stack: RendererStack;
   private scenery: ReturnType<typeof createScenery>;
   private input: Input;
@@ -62,6 +69,21 @@ export class Game {
   private timeId: TimeOfDayId = DEFAULT_TIME;
   private quality: GraphicsQuality = DEFAULT_QUALITY;
   private body: VehicleBody = createVehicle(18, COASTAL_Z, -0.7);
+  private flyer: FlyerBody = createFlyer(18, COASTAL_Z, -0.7);
+  private hull = createIntegrity();
+  private score = 0;
+  private best = Number(localStorage.getItem('solaris-best') || 0);
+  private boundWarn = 0;
+  private showGarage = false;
+  private multiplayer = false;
+  private chatOpen = false;
+  private chatUnread = 0;
+  private chatLines: ChatLine[] = [];
+  private net = new NetClient();
+  private peers = new Map<string, { state: RemotePlayer; visual: CarVisual }>();
+  private parked: { index: number; visual: CarVisual; x: number; z: number; heading: number }[] = [];
+  private restarting = false;
+  private nitroLatch = false;
   private air = createAir();
   private foot = createBody(18, COASTAL_Z);
   private ride = { boarded: false, distance: 40 };
@@ -121,6 +143,8 @@ export class Game {
     speed: number;
     post: boolean;
     vehicle: string;
+    heading: number;
+    health: number;
     start: () => void;
     setTime: (id: string) => void;
     setQuality: (id: string) => void;
@@ -138,7 +162,8 @@ export class Game {
     this.scene.add(this.camera);
     this.input = new Input(canvas);
     this.hud = new Hud(ui, {
-      play: () => this.play(),
+      play: () => this.play(false),
+      multiplayer: () => this.play(true),
       quality: (q) => this.setQuality(q),
       resume: () => {
         this.mode = 'play';
@@ -152,10 +177,51 @@ export class Game {
         this.audio.nextTrack();
       },
       mute: () => this.audio.toggleMute(),
+      time: () => {
+        this.timeId = nextTime(this.timeId);
+        this.applyTime(true);
+      },
+      garage: () => {
+        this.showGarage = !this.showGarage;
+      },
+      pickVehicle: (index) => this.spawnVehicle(index),
+      repair: () => this.repairVehicle(),
+      restart: () => this.requestWreckRestart(),
+      chatToggle: () => {
+        this.chatOpen = !this.chatOpen;
+        if (this.chatOpen) this.chatUnread = 0;
+      },
+      chatSend: (text) => this.net.sendChat(text),
+      chatFocus: (on) => this.input.setTyping(on),
+      hold: (code, on) => this.input.holdVirtual(code, on),
     });
-    this.cars = [createCar('gt-x', true), createCar('bike', true), createCar('interceptor', true)];
+    this.cars = VEHICLES.map((vehicle) => createVehicleVisual(vehicle.id, true));
     for (const car of this.cars) this.scene.add(car.root);
     syncPaint(this.cars, paintByIndex(0));
+    this.parked = PARKED_FLEET.map((spot) => {
+      const index = VEHICLES.findIndex((v) => v.id === spot.id);
+      const visual = createVehicleVisual(spot.id, false);
+      visual.root.position.set(spot.x, 0, spot.z);
+      visual.root.rotation.y = spot.heading;
+      this.scene.add(visual.root);
+      return { index, visual, x: spot.x, z: spot.z, heading: spot.heading };
+    });
+    this.net.on({
+      chat: (line) => {
+        this.chatLines.push(line);
+        if (!this.chatOpen) this.chatUnread += 1;
+      },
+      join: (_id, name) => this.chatLines.push({ id: 'sys', name: 'Bay', text: `${name} joined`, system: true, ts: Date.now() }),
+      leave: (id, name) => {
+        this.chatLines.push({ id: 'sys', name: 'Bay', text: `${name} left`, system: true, ts: Date.now() });
+        const peer = this.peers.get(id);
+        if (peer) {
+          this.scene.remove(peer.visual.root);
+          this.peers.delete(id);
+        }
+      },
+      snap: (players) => this.syncPeers(players),
+    });
     this.policeCars = Array.from({ length: 6 }, () => createCar('interceptor', false));
     for (const car of this.policeCars) {
       car.paint.color.set('#141c2e');
@@ -207,6 +273,7 @@ export class Game {
     this.applyTime(false);
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    window.visualViewport?.addEventListener('resize', () => this.resize());
     if (shot === 'night' || shot === 'inspector') {
       this.timeId = 'midnight-neon';
       this.heat = 5;
@@ -233,7 +300,9 @@ export class Game {
       speed: 0,
       post: this.stack.usePost,
       vehicle: vehicleByIndex(0).name,
-      start: () => this.play(),
+      heading: 0,
+      health: 100,
+      start: () => this.play(false),
       setTime: (id) => {
         if ((TIME_CYCLE as string[]).includes(id)) {
           this.timeId = id as TimeOfDayId;
@@ -275,16 +344,20 @@ export class Game {
     this.api.speed = this.body.speed;
     this.api.post = this.stack.usePost;
     this.api.vehicle = vehicleByIndex(this.vehicleIndex).name;
+    this.api.heading = this.body.heading;
+    this.api.health = this.hull.health;
     this.app.dataset.ready = 'true';
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  private play(): void {
+  private play(multiplayer: boolean): void {
     this.audio.resume();
     this.mode = 'play';
     this.inCar = true;
     this.ride.boarded = false;
     this.air.active = false;
+    this.multiplayer = multiplayer;
+    this.repairVehicle();
     this.body.x = 78;
     this.body.z = COASTAL_Z;
     this.body.heading = -Math.PI / 2;
@@ -292,6 +365,77 @@ export class Game {
     this.body.nitro = 1;
     this.heat = 0;
     this.cam.set(this.body.x + 12, 4, this.body.z + 2);
+    if (multiplayer) this.net.connect(`Rider${Math.floor(Math.random() * 90 + 10)}`);
+  }
+
+  private spawnVehicle(index: number): void {
+    this.vehicleIndex = cycleVehicle(index, 0);
+    this.inCar = true;
+    this.showGarage = false;
+    this.air.active = false;
+    const def = vehicleByIndex(this.vehicleIndex);
+    this.audio.setEngineKind(def.kind === 'saucer' ? 'ufo' : def.id.startsWith('volt') ? 'electric' : 'combustion');
+    if (def.flying) {
+      this.flyer.x = this.body.x;
+      this.flyer.z = this.body.z;
+      this.flyer.heading = this.body.heading;
+      this.flyer.speed = this.body.speed;
+      this.flyer.y = def.kind === 'saucer' ? 10 : Math.max(this.flyer.y, 1.2);
+      this.flyer.vy = 0;
+    }
+    this.banner = def.name;
+    this.bannerT = 1.4;
+  }
+
+  private repairVehicle(): void {
+    resetIntegrity(this.hull);
+    this.body.speed = 0;
+    this.restarting = false;
+  }
+
+  private requestWreckRestart(): void {
+    if (this.restarting) return;
+    this.restarting = true;
+    void requestRestartAd(() => this.respawnFresh());
+  }
+
+  private respawnFresh(): void {
+    this.repairVehicle();
+    this.body.x = 78;
+    this.body.z = COASTAL_Z;
+    this.body.heading = -Math.PI / 2;
+    this.body.speed = 0;
+    this.flyer.x = 78;
+    this.flyer.z = COASTAL_Z;
+    this.flyer.y = vehicleByIndex(this.vehicleIndex).kind === 'saucer' ? 10 : 0;
+    this.inCar = true;
+    this.banner = 'FRESH RIDE';
+    this.bannerT = 1.6;
+  }
+
+  private syncPeers(players: RemotePlayer[]): void {
+    const seen = new Set<string>();
+    for (const state of players) {
+      if (state.id === this.net.id) continue;
+      seen.add(state.id);
+      let peer = this.peers.get(state.id);
+      if (!peer) {
+        const visual = createVehicleVisual((VEHICLES.find((v) => v.id === state.vehicle)?.id ?? 'gt-x'), false);
+        this.scene.add(visual.root);
+        peer = { state, visual };
+        this.peers.set(state.id, peer);
+      }
+      peer.state = state;
+      peer.visual.root.position.set(state.x, state.y, state.z);
+      peer.visual.root.rotation.y = state.heading;
+      peer.visual.setPaint(paintByIndex(state.paint));
+    }
+    for (const [id, peer] of this.peers) {
+      if (!seen.has(id)) {
+        this.scene.remove(peer.visual.root);
+        this.peers.delete(id);
+      }
+    }
   }
 
   private setQuality(q: GraphicsQuality): void {
@@ -339,7 +483,71 @@ export class Game {
     let heading = this.body.heading;
     let speed = this.body.speed;
 
-    if (playing && this.inCar) {
+    const drivingDef = vehicleByIndex(this.vehicleIndex);
+    if (playing && this.inCar && this.hull.wrecked) {
+      tickIntegrity(this.hull, frameDt);
+      px = this.body.x;
+      pz = this.body.z;
+      heading = this.body.heading;
+      speed = 0;
+    } else if (playing && this.inCar && drivingDef.flying) {
+      const axis = this.input.axis();
+      const climb = this.input.climb() || (this.input.held('Space') ? 1 : 0);
+      this.flyer.x = this.body.x;
+      this.flyer.z = this.body.z;
+      this.flyer.heading = this.body.heading;
+      this.flyer.speed = this.body.speed;
+      const grounded = drivingDef.kind === 'flyer' && this.flyer.y <= 1.35 && climb <= 0;
+      if (grounded) {
+        const stepped = stepVehicle(
+          this.body,
+          {
+            throttle: axis.throttle,
+            steer: axis.steer,
+            brake: this.input.held('ArrowDown') && axis.throttle >= 0,
+            handbrake: false,
+            nitro: this.input.held('ShiftLeft') || this.input.held('ShiftRight'),
+          },
+          drivingDef.tuning,
+          simDt,
+          surfaceDrag(this.body.x, this.body.z),
+        );
+        void stepped;
+        this.flyer.y = 0.9;
+      } else {
+        stepFlyer(
+          this.flyer,
+          {
+            throttle: axis.throttle,
+            steer: axis.steer,
+            brake: false,
+            handbrake: false,
+            nitro: this.input.held('ShiftLeft') || this.input.held('ShiftRight'),
+            climb,
+          },
+          simDt,
+        );
+        this.body.x = this.flyer.x;
+        this.body.z = this.flyer.z;
+        this.body.heading = this.flyer.heading;
+        this.body.speed = this.flyer.speed;
+        this.body.steer = this.flyer.steer;
+        py = this.flyer.y;
+      }
+      const bound = clampToWorld(this.body.x, py, this.body.z, Math.sin(this.body.heading) * this.body.speed, Math.cos(this.body.heading) * this.body.speed);
+      this.body.x = bound.x;
+      this.body.z = bound.z;
+      this.flyer.y = bound.y;
+      py = bound.y;
+      if (bound.hit) {
+        this.body.speed *= 0.35;
+        this.boundWarn = 1.1;
+      }
+      px = this.body.x;
+      pz = this.body.z;
+      heading = this.body.heading;
+      speed = this.body.speed;
+    } else if (playing && this.inCar) {
       if (this.air.active) {
         const award = stepFlight(this.air, frameDt);
         this.body.x = this.air.x;
@@ -355,6 +563,7 @@ export class Game {
           const combo = stepCombo(this.combo, this.comboIdle, { drift: false, nearMiss: false, stunt: true }, frameDt);
           this.combo = combo.combo;
           this.comboIdle = combo.idle;
+          this.addScore(180 + award.distance);
         }
       } else {
         const prevX = this.body.x;
@@ -384,6 +593,7 @@ export class Game {
           this.body.z = groundHit.z;
           this.body.speed = groundHit.speed;
           if (groundHit.impact > 0.45) this.burst(this.body.x, 0.6, this.body.z, groundHit.nx, groundHit.nz);
+          if (groundHit.impact > 0.12) this.hurt(groundHit.impact, drivingDef.mass);
           this.collideTraffic(vehicle);
           const contact = courseContact(this.body.x, this.body.z);
           py = contact ? contact.y : 0;
@@ -391,11 +601,17 @@ export class Game {
             const combo = stepCombo(this.combo, this.comboIdle, { drift: true, nearMiss: false, stunt: false }, simDt);
             this.combo = combo.combo;
             this.comboIdle = combo.idle;
+            this.addScore(stepped.driftScore);
           }
         }
       }
-      this.body.x = clamp(this.body.x, -200, 200);
-      this.body.z = clamp(this.body.z, -170, 230);
+      const bound = clampToWorld(this.body.x, py, this.body.z);
+      this.body.x = bound.x;
+      this.body.z = bound.z;
+      if (bound.hit) {
+        this.body.speed *= 0.4;
+        this.boundWarn = 1.1;
+      }
       px = this.body.x;
       pz = this.body.z;
       heading = this.body.heading;
@@ -427,6 +643,14 @@ export class Game {
       py = this.foot.y;
       heading = this.foot.heading;
       speed = Math.hypot(this.foot.vx, this.foot.vz);
+      const bound = clampToWorld(this.foot.x, this.foot.y, this.foot.z);
+      this.foot.x = bound.x;
+      this.foot.z = bound.z;
+      this.foot.y = bound.y;
+      if (bound.hit) this.boundWarn = 1.1;
+      px = this.foot.x;
+      pz = this.foot.z;
+      py = this.foot.y;
     } else if (this.mode === 'title') {
       px = this.body.x;
       pz = this.body.z;
@@ -443,6 +667,24 @@ export class Game {
 
     if (playing) this.updateDirector(px, pz, heading, speed, simDt);
     if (this.shot === 'night' || this.shot === 'inspector') this.poseChase();
+    this.boundWarn = Math.max(0, this.boundWarn - frameDt);
+    pulseDome(this.scene, this.boundWarn > 0 || nearBoundary(px, py, pz), this.clock);
+    if (this.multiplayer && this.net.connected) {
+      this.net.sendState({
+        x: px,
+        y: py,
+        z: pz,
+        heading,
+        vehicle: vehicleByIndex(this.vehicleIndex).id,
+        paint: this.paintIndex,
+        speed,
+      });
+    }
+    if (this.body.boosting && !this.nitroLatch) {
+      this.audio.nitroWhoosh();
+      this.nitroLatch = true;
+    }
+    if (!this.body.boosting) this.nitroLatch = false;
     this.syncWorld(px, pz, py, heading, speed, simDt || frameDt, tod.headlights);
     this.frameCamera(px, pz, py, heading, speed, frozen ? frameDt : simDt, frameDt);
     this.paintHud(px, pz, heading, speed, py);
@@ -490,11 +732,8 @@ export class Game {
       this.banner = paintByIndex(this.paintIndex).name;
       this.bannerT = 1.4;
     }
-    if (this.input.consume('KeyV') && this.inCar && !this.air.active) {
-      this.vehicleIndex = cycleVehicle(this.vehicleIndex);
-      this.banner = vehicleByIndex(this.vehicleIndex).name;
-      this.bannerT = 1.4;
-    }
+    if (this.input.consume('KeyV')) this.showGarage = !this.showGarage;
+    if (this.input.consume('KeyB')) this.repairVehicle();
     if (this.input.consume('KeyF')) this.toggleCar();
     if (this.input.consume('KeyE')) this.interact();
     if (this.input.consume('KeyN')) this.audio.nextTrack();
@@ -518,6 +757,15 @@ export class Game {
       return;
     }
     if (this.foot.mode !== 'onfoot') return;
+    const parked = this.parked.find((car) => Math.hypot(this.foot.x - car.x, this.foot.z - car.z) < 3.6);
+    if (parked && Math.hypot(this.foot.x - this.body.x, this.foot.z - this.body.z) > 3.4) {
+      this.body.x = parked.x;
+      this.body.z = parked.z;
+      this.body.heading = parked.heading;
+      this.spawnVehicle(parked.index);
+      this.cam.set(this.body.x, 3, this.body.z);
+      return;
+    }
     if (Math.hypot(this.foot.x - this.body.x, this.foot.z - this.body.z) > 3.4) return;
     this.inCar = true;
     this.cam.set(this.body.x, 3, this.body.z);
@@ -563,6 +811,9 @@ export class Game {
           this.combo = combo.combo;
           this.comboIdle = combo.idle;
           this.nearMissCooldown = 1.2;
+          this.addScore(40);
+          this.banner = 'NEAR MISS';
+          this.bannerT = 0.8;
         }
         continue;
       }
@@ -572,6 +823,7 @@ export class Game {
       car.x -= hit.nx * 1.5;
       car.z -= hit.nz * 1.5;
       if (hit.impact > 0.3) this.burst(this.body.x, 0.5, this.body.z, hit.nx, hit.nz);
+      if (hit.impact > 0.12) this.hurt(hit.impact, vehicle.mass);
       if (hit.impact > 0.25 && this.hitCooldown <= 0) {
         this.heat = Math.min(5, this.heat + 1);
         this.hitCooldown = 1.4;
@@ -590,6 +842,7 @@ export class Game {
         this.body.z = hit.z;
         this.body.speed = hit.speed;
         if (hit.impact > 0.3) this.burst(this.body.x, 0.6, this.body.z, hit.nx, hit.nz);
+        if (hit.impact > 0.12) this.hurt(hit.impact, vehicle.mass);
       }
     }
     for (const ped of this.peds) {
@@ -600,6 +853,35 @@ export class Game {
         ped.scattering = true;
         ped.x += Math.cos(this.body.heading) * 2;
         ped.z += -Math.sin(this.body.heading) * 2;
+      }
+    }
+  }
+
+  private addScore(amount: number): void {
+    this.score += Math.max(0, amount);
+    if (this.score > this.best) {
+      this.best = this.score;
+      localStorage.setItem('solaris-best', String(Math.floor(this.best)));
+    }
+  }
+
+  private hurt(impact: number, mass: number): void {
+    const dmg = applyImpact(this.hull, impact, this.body.speed, mass);
+    if (dmg <= 0) return;
+    this.audio.crash(impact);
+    const stage = damageStage(this.hull.health);
+    if (stage === 'hurt' || stage === 'critical') {
+      this.smoke.spawn(this.body.x, 0.8, this.body.z, 0, 1.4, 0, 0.9, 8, 0.2, 0.2, 0.22, 0);
+    }
+    if (stage === 'critical') {
+      this.sparks.spawn(this.body.x, 0.7, this.body.z, 0, 3, 0, 0.4, 7, 1, 0.4, 0.1, 1);
+    }
+    if (this.hull.wrecked) {
+      this.audio.explode();
+      this.banner = 'WRECKED / VEHICLE DESTROYED';
+      this.bannerT = 2.4;
+      for (let i = 0; i < 18; i++) {
+        this.sparks.spawn(this.body.x, 0.8, this.body.z, (i - 9) * 0.6, 4 + (i % 5), (i % 3) - 1, 0.6, 10, 1, 0.5, 0.15, 1);
       }
     }
   }
@@ -884,8 +1166,9 @@ export class Game {
     } else if (this.body.boosting) {
       back = 10.5;
       height = 3.4;
-      fov = 80;
+      fov = 84;
     }
+    if (drivingFovBoost(this.body.boosting)) fov += 4;
     const desiredX = px - fx * back;
     const desiredZ = pz - fz * back;
     const desiredY = py + height;
@@ -914,7 +1197,7 @@ export class Game {
     const prompt = actionPrompt({
       driving: this.inCar,
       speed: Math.abs(speed),
-      nearCar: !this.inCar && Math.hypot(this.foot.x - this.body.x, this.foot.z - this.body.z) < 3.4,
+      nearCar: !this.inCar && (Math.hypot(this.foot.x - this.body.x, this.foot.z - this.body.z) < 3.4 || this.parked.some((car) => Math.hypot(this.foot.x - car.x, this.foot.z - car.z) < 3.6)),
       fallingHeight: !this.inCar && (this.foot.mode === 'falling' || this.foot.mode === 'parachute') ? this.foot.y : 0,
       parachute: this.foot.parachute,
       elevator: pad && (this.inCar ? pad.which === 'ground' : true) ? pad.which : null,
@@ -944,6 +1227,9 @@ export class Game {
       cash: this.cash,
       rep: this.rep,
       combo: this.combo,
+      score: this.score,
+      best: this.best,
+      health: this.hull.health,
       mission: this.mode === 'play' ? mission : '',
       prompt: this.mode === 'play' ? prompt ?? '' : '',
       banner: this.bannerT > 0 ? this.banner : '',
@@ -956,14 +1242,30 @@ export class Game {
       inspector: this.inspector,
       showInspector: this.showInspector && this.mode !== 'photo',
       showContracts: this.showContracts && this.mode === 'play',
+      showGarage: this.showGarage,
       offer: this.contract?.status === 'offered' ? this.contract : null,
       active: this.contract?.status === 'active' ? this.contract : null,
       px,
       pz,
       heading,
-      blips,
+      blips: [
+        ...blips,
+        ...[...this.peers.values()].map((peer) => ({ x: peer.state.x, z: peer.state.z, kind: 'peer' as const })),
+      ],
+      flying: vehicle.flying,
+      wrecked: this.hull.wrecked,
+      boundWarn: this.boundWarn > 0,
+      chatOpen: this.chatOpen,
+      chatUnread: this.chatUnread,
+      chatLines: this.chatLines,
+      multiplayer: this.multiplayer,
+      vehicleIndex: this.vehicleIndex,
     });
     void py;
     void falling;
   }
+}
+
+function drivingFovBoost(boosting: boolean): boolean {
+  return boosting;
 }

@@ -196,8 +196,9 @@ describe('stunt ramps', () => {
 
 describe('garage and photo mode', () => {
   it('cycles three handling profiles and six paint presets', () => {
-    expect(VEHICLES.map((v) => v.name)).toEqual(['Solaris GT-X', 'Vesper Cyber-Bike', 'Apex Interceptor']);
-    expect(cycleVehicle(2)).toBe(0);
+    expect(VEHICLES.slice(0, 3).map((v) => v.name)).toEqual(['Solaris GT-X', 'Vesper Cyber-Bike', 'Apex Interceptor']);
+    expect(VEHICLES.every((v) => v.unlocked)).toBe(true);
+    expect(cycleVehicle(VEHICLES.length - 1)).toBe(0);
     const bike = vehicleByIndex(1);
     const gt = vehicleByIndex(0);
     const heavy = vehicleByIndex(2);

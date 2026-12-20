@@ -49,8 +49,14 @@ describe('vehicle physics', () => {
 
   it('steers the nose to the right while rolling into the turn', () => {
     const { body } = hold({ throttle: 1, steer: 1, brake: false, handbrake: false, nitro: false }, 1.5);
+    expect(body.heading).toBeLessThan(-0.2);
+    expect(body.roll).toBeGreaterThan(0);
+  });
+
+  it('steers the nose to the left when steer is negative', () => {
+    const { body } = hold({ throttle: 1, steer: -1, brake: false, handbrake: false, nitro: false }, 1.5);
     expect(body.heading).toBeGreaterThan(0.2);
-    expect(body.roll).toBeLessThan(0);
+    expect(body.x).toBeGreaterThan(0.4);
   });
 
   it('does not yaw when the car is stopped', () => {
